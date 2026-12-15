@@ -221,6 +221,7 @@ __marimo__/
 
 # Project artifacts / local runs (anchored: src/drl_similarity/artifacts/ is source)
 /runs/
+/node_modules/
 /artifacts/
 /data/scenarios/*/
 *.npz

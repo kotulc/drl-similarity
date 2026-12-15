@@ -1,0 +1,18 @@
+name: Publish Frogger study
+on:
+  push:
+    branches: [main]
+    paths: ['publication/**', '.github/workflows/pages.yml', 'package*.json']
+  workflow_dispatch:
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  publish:
+    uses: kotulc/mndsite/.github/workflows/pages.yml@73e9bc3a7afcf1d9bf3487dc27b79a161e772398
+    with:
+      config: publication/mndsite.yaml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

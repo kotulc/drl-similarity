@@ -1,0 +1,14 @@
+title: Frogger representation study
+description: Explore recorded observations and compare learned representations in two Frogger checkpoints.
+icon: /assets/frog.svg
+content: ./pages
+output: ./dist
+components: ./components
+assets: ./assets
+display:
+  crumbs: false
+  header: []
+  toc: []
+  navbar: []
+theme:
+  color: blue
