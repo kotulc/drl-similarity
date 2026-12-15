@@ -1,8 +1,21 @@
+/* Use the site's document scroll and footer, with the study spanning both rails. */
+div:has(> article > main > .shell) {
+  padding-inline: 0 !important;
+}
+div:has(> article > main > .shell) > nav,
+main:has(> .shell) > :empty {
+  display: none;
+}
+@media (min-width: 768px) {
+  div:has(> article > main > .shell) > aside {
+    display: none;
+  }
+}
+article > main:has(> .shell) {
+  max-width: none;
+  padding: 0;
+}
 .shell {
-  position: fixed;
-  inset: var(--nextra-navbar-height, 4rem) 0 0;
-  overflow: auto;
-  z-index: 12;
   background: var(--site-chrome-bg);
   color: var(--site-gray-900);
   font:

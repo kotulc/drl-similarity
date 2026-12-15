@@ -592,7 +592,6 @@ export default function Study() {
     <div className={styles.shell}>
       <div className={styles.page}>
         <style>{`
-          body:has(.${styles.shell}) { overflow: hidden }
           @media (max-width: 600px) {
             nav .site-logo span { font-size: 13px; line-height: 1.2; overflow-wrap: anywhere }
             nav .site-logo img { flex-shrink: 0 }
