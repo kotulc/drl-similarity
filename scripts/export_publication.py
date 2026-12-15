@@ -128,7 +128,7 @@ def export():
         for name in models:
             entry = select_rows(data.layers, run_id=run_id, capability=name, layer=layer).iloc[0]
             path = run.selected[name].path
-            windows = comparison.recorded_windows(
+            inputs = (
                 path,
                 (path.stat().st_mtime_ns, path.stat().st_size),
                 entry.checkpoint_sha256,
@@ -136,10 +136,14 @@ def export():
                 entry.source_layer,
                 entry.pooling,
                 recordings,
-                radius,
             )
+            # CPU kernels may round differently with larger batches. Preserve the
+            # dashboard's original batch shape for the default view and its PCA.
+            default = comparison.recorded_windows(*inputs, manifest["radius"])
+            windows = comparison.recorded_windows(*inputs, radius)
             ordered = [windows[p.location] for p in picks]
-            vectors = np.stack([w.activations[-w.first_offset] for w in ordered])
+            centers = [default[p.location] for p in picks]
+            vectors = np.stack([w.activations[-w.first_offset] for w in centers])
             manifest["layers"][layer] = vectors.shape[1]
             result = dict(checkpoint=entry.checkpoint_sha256, vectors=vectors.tolist(), scores={})
             for metric in metrics:
@@ -163,6 +167,8 @@ def export():
                     offsets, scores = comparison.aligned_scores(
                         ordered[a], ordered[b], metric, scale
                     )
+                    near, exact = comparison.aligned_scores(centers[a], centers[b], metric, scale)
+                    scores[near - offsets[0]] = exact
                     pairs.append(
                         [
                             a,
