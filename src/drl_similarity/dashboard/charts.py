@@ -19,8 +19,11 @@ from plotly.subplots import make_subplots
 
 
 CAPABILITY_COLORS: dict[str, str] = {"weak": "#8c96a3", "medium": "#e09f3e", "strong": "#1f6feb"}
-SCENARIO_COLORS: dict[str, str] = {"baseline": "#4c78a8", "danger": "#d1495b", "goal": "#3a9d5d"}
+# Colorblind-validated categorical slots 1-3 (blue, orange, aqua)
+SCENARIO_COLORS: dict[str, str] = {"baseline": "#2a78d6", "danger": "#eb6834", "goal": "#1baf7a"}
+SCENARIO_COLORS_DARK: dict[str, str] = {"baseline": "#3987e5", "danger": "#d95926", "goal": "#199e70"}
 NEUTRAL_COLOR = "#b5b5b5"
+EVENT_COLOR = "#8a8a8a"  # mid gray: readable on light and dark surfaces
 _EXTRA_COLORS: tuple[str, ...] = ("#7b5ea7", "#17a2b8", "#b07c3b", "#c05299", "#5f6b7a", "#8a9a2b")
 CAPABILITY_SYMBOLS: dict[str, str] = {"weak": "circle", "medium": "diamond", "strong": "star"}
 _EXTRA_SYMBOLS: tuple[str, ...] = ("square", "cross", "x", "triangle-up")
@@ -30,7 +33,10 @@ DIVERGING_SCALE = "RdBu"
 
 METRIC_LABELS: dict[str, str] = {
     "cosine": "Cosine similarity",
+    "dot_product": "Dot product",
     "correlation": "Pearson correlation",
+    "spearman": "Spearman correlation",
+    "mean_absolute_difference": "Mean absolute difference",
     "linear_cka": "Linear CKA",
     "normalized_euclidean": "Normalized Euclidean distance",
     "centroid_dispersion": "Centroid dispersion",
@@ -49,7 +55,9 @@ METRIC_SHORT: dict[str, str] = {
     "linear_cka": "CKA",
     "normalized_euclidean": "nEuc",
 }
-DISTANCE_METRICS: frozenset[str] = frozenset({"normalized_euclidean", "orthogonal_procrustes", "centroid_dispersion"})
+DISTANCE_METRICS: frozenset[str] = frozenset({
+    "normalized_euclidean", "mean_absolute_difference", "orthogonal_procrustes", "centroid_dispersion"
+})
 
 
 @dataclass(frozen=True)
@@ -61,6 +69,7 @@ class ChartOptions:
     max_heatmap_samples: int = 500
     height: int = 380
     template: str = "plotly_white"
+    dark: bool = False
 
 
 def metric_label(metric: str) -> str:
@@ -85,7 +94,7 @@ def capability_color(capability: str, options: ChartOptions) -> str:
 
 def scenario_color(scenario: str, options: ChartOptions) -> str:
     if scenario in SCENARIO_COLORS:
-        return SCENARIO_COLORS[scenario]
+        return (SCENARIO_COLORS_DARK if options.dark else SCENARIO_COLORS)[scenario]
     if scenario in options.scenario_order:
         return _EXTRA_COLORS[options.scenario_order.index(scenario) % len(_EXTRA_COLORS)]
     return NEUTRAL_COLOR
@@ -885,3 +894,40 @@ def artifact_graph(nodes: Sequence[tuple[str, str, str]], edges: Sequence[tuple[
     fig.update_xaxes(visible=False, range=[-0.6, len(nodes) - 0.4])
     fig.update_yaxes(visible=False, range=[-0.4, 0.9])
     return _layout(fig, options, height=240)
+
+
+def episode_events(
+    rewards: np.ndarray,
+    lives: np.ndarray,
+    picks: dict[str, list[int]],
+    current: int,
+    options: ChartOptions,
+) -> go.Figure:
+    """One row per event type (reward, life lost, each case's picks) along the episode steps.
+
+    Rows are named on the y-axis, so identity never rests on colour alone. Every
+    marker is clickable; the caller maps a click to its step.
+    """
+    lost = np.flatnonzero(np.diff(np.asarray(lives), prepend=lives[0]) < 0)
+    rows = [("reward", np.flatnonzero(np.asarray(rewards) > 0), "star", EVENT_COLOR)]
+    rows.append(("life lost", lost, "x", EVENT_COLOR))
+    for case in _ordered(list(picks), options.scenario_order):
+        rows.append((case, np.asarray(picks[case], dtype=int), "circle", scenario_color(case, options)))
+    fig = go.Figure()
+    for name, steps, symbol, color in rows:
+        fig.add_trace(
+            go.Scatter(
+                x=steps, y=[name] * len(steps), mode="markers", name=name, showlegend=False,
+                marker={"symbol": symbol, "size": 11, "color": color},
+                hovertemplate=f"{name} · step %{{x}}<extra></extra>",
+            )
+        )  # fmt: skip
+    fig.add_vline(x=current, line={"color": EVENT_COLOR, "width": 2})
+    fig.update_xaxes(range=[-2, len(rewards) + 1], title_text="step", showgrid=False)
+    fig.update_yaxes(categoryorder="array", categoryarray=[row[0] for row in reversed(rows)], showgrid=True)
+    # No fixed template: the Streamlit theme supplies light/dark text, grid, and background
+    fig.update_layout(
+        height=60 + 26 * len(rows), margin={"l": 70, "r": 10, "t": 10, "b": 40},
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+    )  # fmt: skip
+    return fig

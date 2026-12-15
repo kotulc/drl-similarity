@@ -151,6 +151,16 @@ def collect_scenarios(config: Path = CONFIG, dry_run: bool = DRY_RUN) -> None:
         _ok(f"candidates at {collect(resolved).as_posix()}; review the manifest before validating")
 
 
+@app.command("record-episodes")
+def record_episodes(config: Path = CONFIG) -> None:
+    """Record the low/mean/high-return episodes of the recording checkpoint for frame selection."""
+    with _domain_errors():
+        resolved = _load(config, "study", allow_missing_manifest=True)
+        from drl_similarity.scenarios.record import record_episodes as record
+
+        _ok(f"recordings written to {record(resolved).as_posix()}")
+
+
 @app.command("validate-scenarios")
 def validate_scenarios(config: Path = CONFIG) -> None:
     """Validate the curated scenario manifest and its frozen observations."""

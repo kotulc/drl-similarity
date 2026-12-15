@@ -31,6 +31,13 @@ scenarios:
       goal:
         anchor: positive_goal_event
         offset_steps: -15
+  recording:
+    checkpoints: [weak, medium, strong]  # policies that play
+    epsilon: [0.0, 0.1]                  # chance of a random action each step
+    episodes: 10                         # per combination, seeds seed_start, seed_start + 1, ...
+    seed_start: 4001
+    keep: 6                              # episodes kept, spread over return and length
+    max_agent_steps: 2000
   review:
     require_approved: true
     minimum_reviewers: 1

@@ -1,0 +1,7 @@
+# Dashboard theme: follows the system light/dark setting.
+# A neutral accent per mode so only scenario cases carry colour.
+[theme.light]
+primaryColor = "#3b3f46"
+
+[theme.dark]
+primaryColor = "#4b5160"

@@ -215,8 +215,9 @@ def resolve_device(device: str) -> str:
 
 def _scenario_stage_view(canonical: dict[str, Any]) -> dict[str, Any]:
     scenarios = dict(canonical.get("scenarios", {}))
-    # Collection settings only produce candidates; curated clips are tracked by checksum.
+    # Collection and recording settings only produce candidates; curated clips are tracked by checksum.
     scenarios.pop("collection", None)
+    scenarios.pop("recording", None)
     return scenarios
 
 

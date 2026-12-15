@@ -144,6 +144,17 @@ class ScenarioCollectionConfig(StrictModel):
     candidate_windows: dict[str, CandidateWindowConfig]
 
 
+class ScenarioRecordingConfig(StrictModel):
+    """Full-episode recordings: play every checkpoint × epsilon combination, keep a diverse spread."""
+
+    checkpoints: list[Literal["weak", "medium", "strong"]] = Field(default_factory=lambda: ["strong"], min_length=1)
+    epsilon: list[float] = Field(default_factory=lambda: [0.0], min_length=1)
+    episodes: int = Field(default=10, ge=1)
+    seed_start: int = 4001
+    keep: int = Field(default=6, ge=1)
+    max_agent_steps: int = Field(default=27000, ge=1)
+
+
 class ScenarioReviewConfig(StrictModel):
     require_approved: bool = True
     minimum_reviewers: int = Field(default=1, ge=0)
@@ -162,6 +173,7 @@ class ScenariosConfig(StrictModel):
     clip_steps: int = Field(default=32, ge=1)
     burn_in_steps: int = Field(default=16, ge=0)
     collection: ScenarioCollectionConfig
+    recording: ScenarioRecordingConfig | None = None
     review: ScenarioReviewConfig = Field(default_factory=ScenarioReviewConfig)
     split: ScenarioSplitConfig = Field(default_factory=ScenarioSplitConfig)
 
@@ -245,6 +257,15 @@ class DashboardDefaultFilters(StrictModel):
     pair_set: str = "cross_clip_aligned_step"
 
 
+class DashboardSelection(StrictModel):
+    """Frame picker settings, including optional ordered comparison pairs."""
+
+    frames_per_case: int = Field(default=3, ge=1)
+    jump_steps: int = Field(default=10, ge=1)
+    comparison_pairs: list[tuple[str, str]] = Field(default_factory=list)
+    neighbor_steps: int = Field(default=2, ge=0)
+
+
 class DashboardConfig(StrictModel):
     schema_version: Literal[1]
     kind: Literal["dashboard"]
@@ -255,6 +276,7 @@ class DashboardConfig(StrictModel):
     theme: DashboardTheme = Field(default_factory=DashboardTheme)
     charts: DashboardCharts = Field(default_factory=DashboardCharts)
     downloads: DashboardDownloads = Field(default_factory=DashboardDownloads)
+    selection: DashboardSelection = Field(default_factory=DashboardSelection)
 
 
 class StudyConfig(StrictModel):

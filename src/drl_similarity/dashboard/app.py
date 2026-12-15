@@ -2,8 +2,8 @@
 
 Launched by ``drl-sim dashboard --config <study.yaml>``, which validates the
 artifacts and passes the study config path in ``DRL_SIM_STUDY_CONFIG``. The app
-is read-only: it loads published artifacts and never trains, extracts, or
-computes study metrics.
+loads published artifacts and scores saved observation windows on demand.
+Only the frame-selection page writes to the study directory.
 """
 
 from __future__ import annotations
@@ -38,9 +38,9 @@ CONFIG_ENV = "DRL_SIM_STUDY_CONFIG"
 
 
 @st.cache_data(show_spinner="Loading study artifacts…")
-def _load(config_path: str, manifest_checksum: str) -> DashboardData:
-    """Cached by config path *and* metrics-manifest checksum, never by path alone."""
-    del manifest_checksum
+def _load(config_path: str, manifest_checksum: str, config_hash: str) -> DashboardData:
+    """Invalidate cached data when the resolved config or metrics version changes."""
+    del manifest_checksum, config_hash
     return load_dashboard_data(load_config(config_path, expected_kind="study"))
 
 
@@ -82,7 +82,7 @@ def main() -> None:
     assert config_path is not None
     try:
         resolved = load_config(config_path, expected_kind="study")
-        data = _load(str(Path(config_path).resolve()), metrics_cache_key(resolved))
+        data = _load(str(Path(config_path).resolve()), metrics_cache_key(resolved), resolved.config_hash)
     except DrlSimilarityError as exc:
         _fatal(
             "The study artifacts could not be loaded.",
@@ -106,10 +106,8 @@ def main() -> None:
         for page_id, title in PAGE_ORDER
     }
     st.session_state[ui.PAGES_KEY] = pages
-    with st.sidebar:
-        st.markdown(f"**{data.study.title}**")
-        st.caption(f"read-only · `{data.study.study_id}`")
-    st.navigation(list(pages.values())).run()
+    ui.shell(data)
+    st.navigation(list(pages.values()), position="hidden").run()
 
 
 main()

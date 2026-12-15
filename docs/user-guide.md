@@ -257,8 +257,13 @@ drl-sim run-study --config configs/studies/my-study.yaml
 drl-sim dashboard --config configs/studies/my-study.yaml
 ```
 
-Same as 2a, now showing your study. The yellow banner (one training seed) and
-orange "valid with warnings" badge are expected for a single run.
+Use **Frame selection** to add recorded steps to each scenario case. You can name
+each pick before selecting **Save set**. Open **Similarity comparison** to see
+a row for each case in a comparison. Each plot corresponds to a pick from that
+row and shows the mean against each case, excluding self-comparisons. The summary
+scores average unique pairs at offset 0. Only available observations contribute
+at episode boundaries. At other offsets, both episodes move by the same
+number of agent steps. The `± steps` control defaults to two.
 
 ### 2j. Moving to the real study
 
@@ -279,11 +284,12 @@ The real configs are `frogger-dqn.yaml` and `frogger-v1.yaml`; the steps are ide
 | `select-checkpoints` | experiment | `runs/<id>/selected-checkpoints.yaml` |
 | `evaluate` | experiment | final-suite rows in `evaluations.parquet` |
 | `collect-scenarios` | study | manifest template + `data/scenarios/<name>/` |
+| `record-episodes` | study | `data/scenarios/<name>/recordings/` |
 | `validate-scenarios` | study | nothing (lists every issue in one pass) |
 | `extract [--force]` | study | `artifacts/<study>/activations[-vN]/` |
 | `analyze [--force]` | study | `artifacts/<study>/metrics[-vN]/` |
 | `run-study` | study | whatever of extract/analyze is missing or stale |
-| `dashboard` | study | nothing (read-only) |
+| `dashboard` | study | `selection.yaml` beside the scenario observations when you save picks |
 
 - `--dry-run` (train, select, evaluate, collect, extract, analyze, run-study) validates and prints the plan.
 - `--force` never overwrites; it publishes a new `-vN` version. Readers use the latest.
@@ -386,10 +392,11 @@ Only one component may skip frames: `make_kwargs.frameskip > 1` together with `s
 
 | Field | Meaning |
 |---|---|
-| `title`, `default_page` | page ids: `similarity_matrix`, `scenario_explorer`, `training_overview`, `scenario_separation`, `cross_checkpoint`, `provenance` |
+| `title`, `default_page` | Page IDs are `scenario_explorer` and `similarity_comparison` |
 | `default_filters` | `checkpoint`, `layer`, `row_scenario`, `column_scenario`, `frames_per_case` (1-3), `primary_metric`, `pair_set`; must exist in the study |
 | `theme` | `capability_order`, `scenario_order` |
 | `charts` | `show_raw_points`, `confidence_intervals`, `max_heatmap_samples`, `clip_fps` |
+| `selection` | `comparison_pairs` lists reference and target cases in order. `frames_per_case` limits picks per case. `jump_steps` sets the picker jump size. `neighbor_steps` sets the comparison window radius. |
 | `downloads` | `enabled`, `formats` (`csv`, `png`) |
 
 ## 6. Customizing and extending

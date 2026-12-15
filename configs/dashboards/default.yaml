@@ -3,7 +3,7 @@ kind: dashboard
 id: default-dashboard-v1
 
 title: Frogger representation study
-default_page: similarity_matrix
+default_page: scenario_explorer
 default_filters:
   checkpoint: strong
   layer: policy_features
@@ -20,6 +20,13 @@ charts:
   confidence_intervals: true
   max_heatmap_samples: 500
   clip_fps: 8
+selection:
+  frames_per_case: 3
+  jump_steps: 10  # size of the scanner's large step buttons
+  neighbor_steps: 2
+  comparison_pairs:
+    - [baseline, danger]
+    - [baseline, goal]
 downloads:
   enabled: true
   formats: [csv, png]

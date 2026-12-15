@@ -1,147 +1,431 @@
-"""Page 2 — inspect the frozen clips behind each scenario label."""
+"""Choose recorded observations for study comparisons, grouped by scenario case."""
 
 from __future__ import annotations
 
-import pandas as pd
+import base64
+from html import escape
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+import numpy as np
 import streamlit as st
+from PIL import Image
 
-from drl_similarity.dashboard import charts, state
+from drl_similarity.dashboard import charts
 from drl_similarity.dashboard import components as ui
-from drl_similarity.dashboard import data as dd
-from drl_similarity.dashboard.data import DashboardData
+from drl_similarity.dashboard.data import DashboardData, stack_strip
+from drl_similarity.scenarios.selection import (
+    FramePick,
+    FrameSelection,
+    read_selection,
+    write_selection,
+)
 
 
-ALL = ui.ALL
+CASE = "explorer_case"
+EPISODE = "explorer_episode"
+STEP = "explorer_step"
+SAVED = "explorer_saved"
+DRAFT = "explorer_selection"
+VIEW = "explorer_view"
+COMPARISON = "explorer_comparison"
+STYLE = Path(__file__).with_name("frame_selection.css")
 
 
-def _choice(label: str, options: list[str], key: str) -> str:
-    if st.session_state.get(key) not in options:
-        st.session_state[key] = options[0]
-    return str(st.selectbox(label, options, key=key))
+@st.cache_resource(max_entries=8, show_spinner=False)
+def _track(path: Path, stamp: int, field: str) -> np.ndarray:
+    """Share immutable tracks across reruns and invalidate regenerated recordings."""
+    with np.load(path, allow_pickle=False) as archive:
+        track = archive[field]
+    track.flags.writeable = False
+    return track
 
 
-def _controls(data: DashboardData) -> pd.DataFrame:
-    clips = data.clips
-    labels = [label for label in data.study.labels if label in set(clips["scenario"])]
-    extra = sorted(set(clips["scenario"]) - set(labels))
-    with st.sidebar:
-        st.markdown("#### Clip filters")
-        scenario = _choice("Scenario", [*labels, *extra], ui.EXPLORER_SCENARIO)
-        split = _choice("Split", [ALL, *sorted(clips["split"].unique())], ui.EXPLORER_SPLIT)
-        status = _choice("Review status", [ALL, *sorted(clips["review_status"].unique())], ui.EXPLORER_STATUS)
-    rows = clips[clips["scenario"] == scenario]
-    if split != ALL:
-        rows = rows[rows["split"] == split]
-    if status != ALL:
-        rows = rows[rows["review_status"] == status]
-    return rows
+@st.cache_data(show_spinner=False)
+def _metadata(path: Path, stamp: int) -> dict:
+    with np.load(path, allow_pickle=False) as archive:
+        return {key: archive[key] for key in archive.files if key not in {"rgb", "obs"}} | {
+            "has_stack": "obs" in archive.files
+        }
 
 
-def _counts(data: DashboardData) -> None:
-    clips = data.clips
-    counts = (
-        clips.groupby(["scenario", "split", "review_status"]).size().rename("clips").reset_index()
-        if len(clips)
-        else pd.DataFrame(columns=["scenario", "split", "review_status", "clips"])
-    )
-    pivot = counts.pivot_table(index="scenario", columns="split", values="clips", aggfunc="sum", fill_value=0)
-    pivot = pivot.reindex([label for label in data.study.labels if label in pivot.index])
-    pivot["total"] = pivot.sum(axis=1)
-    left, right = st.columns([1, 1])
-    with left:
-        st.markdown("**Clips per scenario and split**")
-        st.dataframe(pivot, use_container_width=True)
-    with right:
-        st.markdown("**Source**")
-        scenarios = data.manifests.get("scenarios", {})
-        info = scenarios.get("collector") or {}
-        parts = [str(info.get(key)) for key in ("policy", "run_id", "capability", "checkpoint_id") if info.get(key)]
-        collector = " · ".join(parts) if parts else "not recorded"
-        if scenarios.get("synthetic"):
-            collector += " (synthetic frames: no emulator, no policy)"
-        st.markdown(
-            f"- dataset `{scenarios.get('dataset_id', '?')}` · collector: {collector}\n"
-            f"- environment fingerprint: `{str(scenarios.get('environment_fingerprint', ''))[:16]}…`\n"
-            f"- clip length: {data.study.clip_steps} steps (+ up to {data.study.burn_in_steps} burn-in frames)\n"
-            "- split unit: whole clips; train and test clips never share source frames"
+def _image(array: np.ndarray, alt: str) -> str:
+    buffer = BytesIO()
+    Image.fromarray(array).save(buffer, format="PNG")
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return f'<img src="data:image/png;base64,{encoded}" alt="{escape(alt, quote=True)}">'
+
+
+def _init(path: Path, dataset: str, limit: int) -> None:
+    source = (str(path.resolve()), dataset, limit)
+    if st.session_state.get("explorer_source") != source:
+        saved = read_selection(path, dataset_id=dataset, frames_per_case=limit)
+        st.session_state[SAVED] = saved.model_copy(update={"frames_per_case": limit})
+        st.session_state[DRAFT] = st.session_state[SAVED]
+        st.session_state["explorer_source"] = source
+        for key in (CASE, EPISODE, STEP, VIEW, COMPARISON, "explorer_save_error"):
+            st.session_state.pop(key, None)
+
+
+def _toggle(case: str, pick: FramePick) -> None:
+    selection = st.session_state[DRAFT]
+    st.session_state[DRAFT] = selection.toggle(case, pick)
+
+
+def _rename(case: str, pick: FramePick, key: str) -> None:
+    selection: FrameSelection = st.session_state[DRAFT]
+    st.session_state[DRAFT] = selection.rename(case, pick, st.session_state[key])
+
+
+def _save(path: Path, labels: tuple[str, ...]) -> None:
+    draft: FrameSelection = st.session_state[DRAFT]
+    saved: FrameSelection = st.session_state[SAVED]
+    changes = {
+        label: draft.picks(label) for label in labels if draft.picks(label) != saved.picks(label)
+    }
+    try:
+        current = read_selection(
+            path, dataset_id=draft.dataset_id, frames_per_case=draft.frames_per_case
         )
+        updated = write_selection(path, draft.model_copy(update={"cases": current.cases | changes}))
+    except OSError as exc:
+        st.session_state["explorer_save_error"] = str(exc)
+    else:
+        pending = {
+            label: picks
+            for label, picks in draft.cases.items()
+            if label not in changes and picks != saved.picks(label)
+        }
+        st.session_state[SAVED] = updated
+        st.session_state[DRAFT] = updated.model_copy(update={"cases": updated.cases | pending})
+        st.session_state.pop("explorer_save_error", None)
+
+
+def _go(episode: str, step: int) -> None:
+    st.session_state.update({EPISODE: episode, STEP: step})
+
+
+def _jump_event(key: str) -> None:
+    step = st.session_state[key]
+    if step is not None:
+        st.session_state[STEP] = step
+    st.session_state[key] = None
+
+
+def _episode_label(name: str, info: dict) -> str:
+    if "checkpoint" in info:
+        return f"{info['checkpoint']} · ε {float(info['epsilon']):g} · seed {int(info['seed'])}"
+    return name
+
+
+def _events(info: dict) -> dict[int, str]:
+    rewards = info["rewards"]
+    lost = np.diff(info["lives"], prepend=info["lives"][0]) < 0
+    return {
+        int(i): " + ".join(
+            label for label, hit in (("Reward", rewards[i] > 0), ("Life lost", lost[i])) if hit
+        )
+        for i in np.flatnonzero((rewards > 0) | lost)
+    }
+
+
+def _marker(key: str) -> None:
+    points = st.session_state[key].selection.points
+    if points:
+        st.session_state[STEP] = int(points[0]["x"])
+
+
+def _available(pick: FramePick, episodes: dict) -> bool:
+    return pick.episode in episodes and pick.step < len(episodes[pick.episode]["rewards"])
+
+
+def _inspector(
+    data: DashboardData,
+    files: dict[str, tuple[Path, int]],
+    episodes: dict[str, dict[str, Any]],
+    case: str,
+    selection: FrameSelection,
+    labels: tuple[str, ...],
+) -> None:
+    source, view = st.columns([3, 2], vertical_alignment="bottom")
+    with source:
+        name = st.selectbox(
+            "Recording",
+            list(episodes),
+            key=EPISODE,
+            format_func=lambda n: _episode_label(n, episodes[n]),
+            on_change=st.session_state.update,
+            args=({STEP: 0},),
+        )
+    info = episodes[name]
+    modes = ["Game frame", "Model stack"] if info["has_stack"] else ["Game frame"]
+    with view:
+        mode = st.segmented_control(
+            "Preview",
+            modes,
+            default=modes[0],
+            required=True,
+            key=VIEW,
+            help="Game frame shows the color image. Model stack shows the preprocessed frames the agent received at this step. Either view picks the same step.",
+        )
+    path, stamp = files[name]
+    image = _track(path, stamp, "rgb")
+    last = len(image) - 1
+    step = min(max(st.session_state.get(STEP, 0), 0), last)
+    st.session_state[STEP] = step
+    events = _events(info)
+    stack = mode == "Model stack"
+    preview = stack_strip(_track(path, stamp, "obs")[step]) if stack else image[step]
+    caption = "Oldest → newest" if stack else f"{preview.shape[1]} × {preview.shape[0]} px"
+    event = escape(events.get(step, ""))
+    st.html(f"""
+        <figure class="viewer {'stack' if stack else ''}">
+          <figcaption><span>Step <b>{step:04d}</b> / {last:04d}</span><span>{event}</span></figcaption>
+          {_image(preview, f'{mode} at step {step}')}
+          <footer><span>{caption}</span><span>Return {info['rewards'].sum():g}</span></footer>
+        </figure>""")
+    if last:
+        st.slider("Episode step", 0, last, key=STEP, label_visibility="collapsed")
+    with st.container(horizontal=True, vertical_alignment="center", key="transport"):
+        jump = data.dashboard.selection.jump_steps
+        for key, delta in (
+            ("back_jump", -jump),
+            ("back_one", -1),
+            ("fwd_one", 1),
+            ("fwd_jump", jump),
+        ):
+            dest = max(0, min(last, step + delta))
+            st.button(
+                f"{delta:+d}",
+                key=key,
+                help=f"Move {delta:+} steps",
+                disabled=dest == step,
+                on_click=_go,
+                args=(name, dest),
+            )
+        event_key = f"event_{name}"
+        st.selectbox(
+            "Jump to event",
+            list(events),
+            index=None,
+            placeholder="Jump to event",
+            key=event_key,
+            format_func=lambda i: f"{events[i]} · {i}",
+            disabled=not events,
+            label_visibility="collapsed",
+            on_change=_jump_event,
+            args=(event_key,),
+            width=170,
+        )
+    pick = FramePick(episode=name, step=step)
+    chosen = any(existing.location == pick.location for existing in selection.picks(case))
+    reason = None
+    if not chosen:
+        if len(selection.picks(case)) >= selection.frames_per_case:
+            reason = f"{case.capitalize()} is full. Remove a pick to make room."
+        else:
+            digest = ui.frame_digest(image[step])
+            for label in labels:
+                if any(
+                    _available(p, episodes)
+                    and ui.frame_digest(_track(*files[p.episode], "rgb")[p.step]) == digest
+                    for p in selection.picks(label)
+                ):
+                    reason = f"An identical game frame is already in {label}."
+                    break
+    st.button(
+        f"{'Remove from' if chosen else 'Add to'} {case}",
+        key="explorer_add",
+        icon=":material/remove:" if chosen else ":material/add:",
+        type="secondary" if chosen else "primary",
+        disabled=bool(reason),
+        width="stretch",
+        on_click=_toggle,
+        args=(case, pick),
+    )
+    if reason:
+        st.caption(reason)
+    with st.expander("Episode timeline", on_change="rerun") as timeline:
+        if timeline.open:
+            picks = {
+                label: [p.step for p in selection.picks(label) if p.episode == name]
+                for label in labels
+            }
+            chart = charts.episode_events(
+                info["rewards"], info["lives"], picks, step, ui.chart_options(data)
+            )
+            key = f"timeline_{name}"
+            st.plotly_chart(
+                chart,
+                key=key,
+                on_select=lambda: _marker(key),
+                selection_mode="points",
+                config={"displayModeBar": False},
+                width="stretch",
+            )
+
+
+def _collection(
+    labels: tuple[str, ...],
+    case: str,
+    selection: FrameSelection,
+    episodes: dict[str, dict[str, Any]],
+    files: dict[str, tuple[Path, int]],
+    path: Path,
+    comparison_picker: st.delta_generator.DeltaGenerator,
+) -> None:
+    limit = selection.frames_per_case
+    total = sum(len(selection.picks(label)) for label in labels)
+    comparison_picker.html(
+        f'<div class="section-title"><h2>Comparison set</h2><span>{total} / {len(labels) * limit} picks</span></div>'
+    )
+    for index, label in enumerate(labels):
+        count = len(selection.picks(label))
+        selected = label == case
+        with st.container(
+            horizontal=True,
+            vertical_alignment="center",
+            key=f"case_row_{'active' if selected else 'idle'}_{index}",
+        ):
+            st.button(
+                f"{label} · {count}/{limit}",
+                width="stretch",
+                key=f"activate_{label}",
+                icon=":material/check_circle:" if count >= limit else ":material/layers:",
+                help=f"Select {label}",
+                on_click=st.session_state.update,
+                args=({CASE: label},),
+            )
+            # A contact strip keeps the other cases visible while editing the active one.
+            cells = []
+            for pick in selection.picks(label):
+                thumb = ""
+                if _available(pick, episodes):
+                    thumb = _image(
+                        _track(*files[pick.episode], "rgb")[pick.step], f"Step {pick.step}"
+                    )
+                cells.append(f"<i>{thumb}</i>")
+            cells.extend("<i></i>" for _ in range(max(0, limit - count)))
+            st.html(f'<div class="case-strip">{"".join(cells)}</div>', width="content")
+    picks = selection.picks(case)
+    st.html(f'<div class="pick-heading"><h3>{escape(case)} picks</h3></div>')
+    if not picks:
+        st.html(
+            '<div class="empty-picks"><strong>No picks yet</strong><span>Find a step in the recording and add it to this case.</span></div>'
+        )
+    for i, pick in enumerate(picks):
+        available = _available(pick, episodes)
+        with st.container(horizontal=True, vertical_alignment="center", key=f"picked_{i}"):
+            if available:
+                st.html(
+                    f'<div class="thumb">{_image(_track(*files[pick.episode], "rgb")[pick.step], "")}</div>',
+                    width=42,
+                )
+            with st.container(width="stretch"):
+                key = f"pick_label_{case}_{pick.episode}_{pick.step}"
+                st.text_input(
+                    f"Name for step {pick.step} in {pick.episode}",
+                    value=pick.label,
+                    placeholder=f"Step {pick.step:04d}",
+                    max_chars=80,
+                    label_visibility="collapsed",
+                    key=key,
+                    on_change=_rename,
+                    args=(case, pick, key),
+                )
+                detail = (
+                    _episode_label(pick.episode, episodes[pick.episode])
+                    if available
+                    else f"Unavailable · {pick.episode}"
+                )
+                st.caption(f"{detail} · step {pick.step}" if pick.label else detail)
+            st.button(
+                " ",
+                icon=":material/my_location:",
+                key=f"review_{i}",
+                type="tertiary",
+                help=f"Jump to step {pick.step}",
+                disabled=not available,
+                on_click=_go,
+                args=(pick.episode, pick.step),
+            )
+            st.button(
+                " ",
+                icon=":material/close:",
+                key=f"remove_{i}",
+                type="tertiary",
+                help=f"Remove step {pick.step} from {case}",
+                on_click=_toggle,
+                args=(case, pick),
+            )
+    saved = st.session_state[SAVED]
+    dirty = any(selection.picks(label) != saved.picks(label) for label in labels)
+    with st.container(
+        key="save_row",
+        horizontal=True,
+        vertical_alignment="center",
+        horizontal_alignment="distribute",
+    ):
+        st.caption(
+            "Unsaved changes" if dirty else "Saved" if saved.updated_at or total else "No changes"
+        )
+        st.button(
+            "Save set",
+            icon=":material/save:",
+            key="explorer_save",
+            disabled=not dirty,
+            on_click=_save,
+            args=(path, labels),
+        )
+    if error := st.session_state.get("explorer_save_error"):
+        st.error(f"Could not save the set. {error}")
 
 
 def render(data: DashboardData) -> None:
-    ui.header(
-        data,
-        "Scenario explorer",
-        "What do baseline, danger, and goal look like? Review the frozen observations before reading latent results.",
-    )
-    rows = _controls(data)
-    _counts(data)
-    st.divider()
-    if rows.empty:
-        ui.empty_state("No clips match the current filters.")
-        return
-    clip_ids = rows["clip_id"].astype(str).tolist()
-    if st.session_state.get(state.EXPLORER_CLIP) not in clip_ids:
-        st.session_state[state.EXPLORER_CLIP] = clip_ids[0]
-    clip_id = st.selectbox("Clip", clip_ids, key=state.EXPLORER_CLIP)
-    record = rows[rows["clip_id"] == clip_id].iloc[0]
-    step = ui.clip_player(data, record)
-    options = ui.chart_options(data)
-    st.plotly_chart(
-        charts.clip_timeline(
-            start_step=int(record["start_step"]), anchor_step=int(record["anchor_step"]),
-            end_step=int(record["end_step"]), burn_in_steps=int(record["burn_in_steps"]),
-            current_step=int(record["start_step"]) + int(step), anchor_event=str(record["anchor_event"]),
-            scenario=str(record["scenario"]), options=options,
-        ),
-        use_container_width=True, key="clip_timeline", config={"displayModeBar": False},
-    )  # fmt: skip
-    st.caption(
-        "The timeline shows what the manifest records: the clip window, burn-in, and anchor event. "
-        "Per-step actions, rewards, and lives are not stored with curated clips, and source RGB frames "
-        "are only kept in the collection candidates directory."
-    )
-    meta_left, meta_right = st.columns(2)
-    with meta_left:
-        st.markdown(
-            f"- clip `{record['clip_id']}` · scenario **{record['scenario']}** · split **{record['split']}**\n"
-            f"- source episode `{record['source_episode_id']}` · collection seed {int(record['collection_seed'])}\n"
-            f"- steps: start {int(record['start_step'])}, anchor {int(record['anchor_step'])} "
-            f"({record['anchor_event']}), end {int(record['end_step'])}"
+    directory = Path(data.study.observations_file).parent
+    path = directory / "selection.yaml"
+    limit = data.dashboard.selection.frames_per_case
+    _init(path, str(data.manifests.get("scenarios", {}).get("dataset_id", "")), limit)
+    files = {
+        p.stem: (p, p.stat().st_mtime_ns) for p in sorted((directory / "recordings").glob("*.npz"))
+    }
+    episodes = {name: _metadata(*file) for name, file in files.items()}
+    episodes = dict(
+        sorted(
+            ((n, e) for n, e in episodes.items() if len(e["rewards"])),
+            key=lambda item: item[1]["rewards"].sum(),
         )
-    with meta_right:
-        st.markdown(
-            f"- review: **{record['review_status']}** · curator: {record['curator'] or '—'}\n"
-            f"- used in analysis: {'yes' if bool(record['analysed']) else 'no'}\n"
-            f"- observation sha256 `{str(record['observation_sha256'])[:24]}…`\n"
-            f"- notes: {record['notes'] or '—'}"
-        )
-    st.divider()
-    st.markdown(f"#### Contact sheet — {record['scenario']}")
-    anchor_offset = int(record["anchor_step"]) - int(record["start_step"])
-    use_anchor = 0 <= anchor_offset < data.study.clip_steps
-    position = st.radio(
-        "Frame shown for each clip",
-        ["anchor", "first", "last"] if use_anchor else ["first", "last"],
-        horizontal=True, key="contact_position",
-    )  # fmt: skip
-    frames = []
-    shown = []
-    for item in rows.itertuples():
-        offset = {"first": 0, "last": data.study.clip_steps - 1}.get(position)
-        if offset is None:
-            offset = min(max(int(item.anchor_step) - int(item.start_step), 0), data.study.clip_steps - 1)
-        image = ui.frame_image(data, str(item.clip_id), int(offset))
-        if image is not None:
-            frames.append(image)
-            shown.append(str(item.clip_id))
-    if frames:
-        ui.show_image(dd.contact_sheet(frames, columns=min(8, len(frames))), caption="Clips in order: " + ", ".join(shown))
-    else:
-        ui.empty_state("No frames could be read for these clips.")
-    ui.provenance_expander(
-        data,
-        [
-            f"scenario manifest `{dd.redact_text(data.study.scenario_manifest)}`",
-            "the player reads frozen observations; it never replays the emulator",
-        ],
     )
+    st.html(STYLE)
+    with st.container(key="frame_workspace"):
+        ui.workspace_heading(
+            data, "Frame selection", "Choose representative steps for each comparison case."
+        )
+        if not episodes:
+            st.info("Record episodes to start selecting frames.")
+            st.code(
+                f'drl-sim record-episodes --config "{data.study.config_path}"', language="shell"
+            )
+            return
+        player, collection = st.columns([1.7, 1], gap="large")
+        labels = data.study.labels
+        pairs = ui.comparison_pairs(data)
+        with collection, st.container(key="collection"):
+            heading = st.empty()
+            if len(pairs) > 1:
+                labels = st.selectbox(
+                    "Comparison",
+                    pairs,
+                    key=COMPARISON,
+                    format_func=lambda pair: " vs. ".join(label.capitalize() for label in pair),
+                )
+            elif pairs:
+                labels = pairs[0]
+            if st.session_state.get(CASE) not in labels:
+                st.session_state[CASE] = labels[0]
+            case = st.session_state[CASE]
+            selection: FrameSelection = st.session_state[DRAFT]
+            _collection(labels, case, selection, episodes, files, path, heading)
+        with player, st.container(key="inspector"):
+            _inspector(data, files, episodes, case, selection, labels)

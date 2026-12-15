@@ -130,6 +130,8 @@ class DashboardData:
     resolved_yaml: str = ""
     source_configs: tuple[tuple[str, str], ...] = ()
     quality: tuple[QualityIssue, ...] = ()
+    run_infos: tuple[RunInfo, ...] = ()
+    recording_run_index: int = 0
 
     @property
     def status(self) -> str:
@@ -688,6 +690,8 @@ def load_dashboard_data(resolved: ResolvedConfig) -> DashboardData:
         resolved_yaml=redact_text(yaml.safe_dump(resolved.canonical, sort_keys=True)),
         source_configs=tuple(sources),
         quality=quality,
+        run_infos=tuple(inspection.runs),
+        recording_run_index=study.scenarios.collection.experiment_index,
     )
 
 

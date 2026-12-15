@@ -7,7 +7,11 @@ cached wrappers keyed by the metrics-manifest checksum, never by path alone.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
+from html import escape
+from pathlib import Path
+from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
@@ -102,6 +106,7 @@ def chart_options(data: DashboardData, *, height: int = 380) -> charts.ChartOpti
         show_raw=bool(st.session_state.get(state.SHOW_RAW, True)),
         max_heatmap_samples=int(data.dashboard.charts.max_heatmap_samples),
         height=height,
+        dark=st.context.theme.type == "dark",
     )
 
 
@@ -111,6 +116,75 @@ def _merge(preferred: list[str] | tuple[str, ...], present: tuple[str, ...]) -> 
 
 
 # --------------------------------------------------------------------------- shell
+
+
+FROG_ICON = quote("""
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <path fill="#096ac6" d="M5 1h2v1h2V1h2v1h1v3h-1v1h2V3h2v4h-1v1h-3v3h-1v2H6v-2H5V8H2V7H1V3h2v3h2V5H4V2h1z"/>
+  <path fill="#096ac6" d="M1 10h1V9h2v3h2v2H3v1H0v-2h2v-1H1zM15 10h-1V9h-2v3h-2v2h3v1h3v-2h-2v-1h1z"/>
+  <path fill="white" d="M5 2h1v2H5zM10 2h1v2h-1z"/>
+  <path fill="#60baff" d="M7 5h2v5H7z"/>
+</svg>
+""".strip())
+
+SHELL_CSS = """
+<style>
+[data-testid="stHeader"] { border-bottom: 1px solid rgba(128,128,128,0.2); }
+[data-testid="stHeader"]::before {
+  content: "%(title)s"; position: absolute; left: 1.5rem; top: 50%%;
+  background: url("data:image/svg+xml,%(frog)s") no-repeat left center / 1.75rem 1.75rem;
+  padding-left: 2.2rem; line-height: 1.75rem; box-sizing: border-box;
+  transform: translateY(-50%%); font-weight: 600; font-size: 1.05rem;
+}
+[data-testid="stMainBlockContainer"] { padding-top: 4.5rem; }
+.st-key-options { background: rgba(128,128,128,0.08); border-radius: 0.5rem; padding: 0.75rem 1rem; }
+button[data-variant="segmented_control"][data-selected],
+button[data-variant="segmented_control"][data-selected] * {
+  color: inherit !important; font-weight: 600;
+}
+button[data-variant="segmented_control"][data-selected] { background: rgba(128,128,128,0.28) !important; }
+.slot { aspect-ratio: 160 / 210; border: 1px dashed rgba(128,128,128,0.45); border-radius: 0.4rem; }
+</style>
+"""
+
+
+def shell(data: DashboardData) -> None:
+    """Global look: study title in the top bar, shaded options bar, empty frame slots."""
+    title = data.study.title.replace("\\\\", "").replace('"', "'")
+    st.html(SHELL_CSS % {"title": title, "frog": FROG_ICON})
+    for issue in data.quality:
+        if issue.code == "synthetic_data":
+            st.error(f"**Synthetic data.** {issue.message}", icon="🧪")
+
+
+def options_bar() -> st.delta_generator.DeltaGenerator:
+    """Shaded full-width container for a page's controls."""
+    return st.container(key="options")
+
+
+def workspace_heading(data: DashboardData, title: str, description: str) -> None:
+    pages = st.session_state.get(PAGES_KEY, {})
+    if len(pages) > 1:
+        with st.container(horizontal=True, gap=None, key="workspace_tabs"):
+            for page_id, page in pages.items():
+                state = "current" if page.title == title else "other"
+                with st.container(width="content", key=f"workspace_tab_{state}_{page_id}"):
+                    st.page_link(page, label=page.title)
+    st.html(
+        f'<h1 class="workspace-title">{escape(title)}</h1>'
+        f'<p class="workspace-intro">{escape(description)}</p>'
+    )
+
+
+def comparison_pairs(data: DashboardData) -> tuple[tuple[str, str], ...]:
+    labels = data.study.labels
+    return tuple(
+        dict.fromkeys(
+            pair
+            for pair in data.dashboard.selection.comparison_pairs
+            if pair[0] != pair[1] and all(label in labels for label in pair)
+        )
+    )
 
 
 def header(data: DashboardData, title: str, purpose: str) -> None:
@@ -313,6 +387,21 @@ def frame_image(data: DashboardData, clip_id: str, step: int) -> np.ndarray | No
     if frames is None or not 0 <= step < len(frames):
         return None
     return dd.newest_frame(frames[step])
+
+
+@st.cache_data(show_spinner="Loading recordings…", max_entries=4)
+def recordings(recordings_dir: str) -> dict[str, dict[str, np.ndarray]]:
+    """Recorded episodes keyed by file stem, ordered by return; model inputs are not loaded."""
+    episodes: dict[str, dict[str, np.ndarray]] = {}
+    for path in Path(recordings_dir).glob("*.npz"):
+        with np.load(path, allow_pickle=False) as archive:
+            episodes[path.stem] = {key: np.asarray(archive[key]) for key in archive.files if key != "obs"}
+    return dict(sorted(episodes.items(), key=lambda item: item[1]["rewards"].sum()))
+
+
+def frame_digest(image: np.ndarray) -> bytes:
+    """Pixel identity of a frame."""
+    return hashlib.sha1(np.ascontiguousarray(image).tobytes()).digest()
 
 
 def upscale(image: np.ndarray, factor: int = 2) -> np.ndarray:

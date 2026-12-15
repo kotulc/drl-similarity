@@ -134,6 +134,158 @@ def test_page_renders_without_exception(module_name: str) -> None:
     assert not [item.value for item in app.error if "could not" in str(item.value)]
 
 
+def test_frame_selection_recovers_unavailable_picks(
+    tmp_path: Path, data: dd.DashboardData, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    import numpy as np
+    from streamlit.testing.v1 import AppTest
+
+    from drl_similarity.scenarios.selection import (
+        FramePick,
+        FrameSelection,
+        read_selection,
+        write_selection,
+    )
+
+    study = replace(data.study, observations_file=str(tmp_path / "observations.npz"))
+    monkeypatch.setattr(dd, "load_dashboard_data", lambda _: replace(data, study=study))
+    recordings = tmp_path / "recordings"
+    recordings.mkdir()
+    np.savez(
+        recordings / "short.npz",
+        rgb=np.zeros((1, 5, 6, 3), dtype=np.uint8),
+        rewards=np.array([0]),
+        lives=np.array([1]),
+    )
+    missing = FramePick(episode="old", step=1)
+    truncated = FramePick(episode="short", step=3)
+    path = tmp_path / "selection.yaml"
+    write_selection(
+        path,
+        FrameSelection(
+            dataset_id="fixture", frames_per_case=3, cases={"baseline": [missing, truncated]}
+        ),
+    )
+    app = AppTest.from_function(_page_script, args=("scenario_explorer", str(FIXTURE_CONFIG)))
+    app.run(timeout=120)
+    assert not app.exception
+    assert app.button(key="review_0").disabled and app.button(key="review_1").disabled
+    assert app.button(key="back_one").disabled and app.button(key="fwd_one").disabled
+    app.button(key="remove_0").click().run()
+    app.button(key="remove_0").click().run()
+    app.button(key="explorer_add").click().run()
+    app.button(key="explorer_save").click().run()
+    assert not app.exception
+    assert read_selection(path, dataset_id="fixture", frames_per_case=3).picks("baseline") == [
+        FramePick(episode="short", step=0)
+    ]
+
+
+def test_frame_selection_switches_comparison_pairs(
+    tmp_path: Path, data: dd.DashboardData, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    import numpy as np
+    from streamlit.testing.v1 import AppTest
+
+    from drl_similarity.config import DashboardSelection
+    from drl_similarity.scenarios.selection import read_selection
+
+    pairs = [("baseline", "danger"), ("baseline", "goal")]
+    study = replace(data.study, observations_file=str(tmp_path / "observations.npz"))
+    dashboard = data.dashboard.model_copy(
+        update={"selection": DashboardSelection(comparison_pairs=pairs)}
+    )
+    monkeypatch.setattr(
+        dd, "load_dashboard_data", lambda _: replace(data, study=study, dashboard=dashboard)
+    )
+    recordings = tmp_path / "recordings"
+    recordings.mkdir()
+    np.savez(
+        recordings / "episode.npz",
+        rgb=np.stack([np.full((5, 6, 3), step, dtype=np.uint8) for step in range(2)]),
+        rewards=np.zeros(2),
+        lives=np.ones(2),
+    )
+    app = AppTest.from_function(_page_script, args=("scenario_explorer", str(FIXTURE_CONFIG))).run()
+    assert not app.exception
+    assert app.selectbox(key="explorer_comparison").value == pairs[0]
+    assert "activate_goal" not in {button.key for button in app.button}
+    app.button(key="explorer_add").click().run()
+    app.button(key="activate_danger").click().run()
+    app.button(key="fwd_one").click().run()
+    app.button(key="explorer_add").click().run()
+
+    app.selectbox(key="explorer_comparison").select(pairs[1]).run()
+    assert "activate_danger" not in {button.key for button in app.button}
+    label = app.text_input(key="pick_label_baseline_episode_0")
+    assert label.proto.placeholder == "Step 0000"
+    label.set_value("Quiet sidewalk").run()
+    assert app.text_input(key="pick_label_baseline_episode_0").value == "Quiet sidewalk"
+    app.button(key="activate_goal").click().run()
+    assert not app.button(key="explorer_add").disabled
+    app.button(key="explorer_add").click().run()
+    app.button(key="explorer_save").click().run()
+    path = tmp_path / "selection.yaml"
+    saved = read_selection(path, dataset_id="fixture", frames_per_case=3)
+    assert set(saved.cases) == {
+        "baseline",
+        "goal",
+    }
+    assert saved.picks("baseline")[0].label == "Quiet sidewalk"
+
+    app.selectbox(key="explorer_comparison").select(pairs[0]).run()
+    app.button(key="activate_danger").click().run()
+    assert app.text_input(key="pick_label_danger_episode_1").proto.placeholder == "Step 0001"
+    app.button(key="explorer_save").click().run()
+    assert not app.exception
+    assert set(read_selection(path, dataset_id="fixture", frames_per_case=3).cases) == {
+        "baseline",
+        "danger",
+        "goal",
+    }
+    app.button(key="activate_baseline").click().run()
+    assert app.text_input(key="pick_label_baseline_episode_0").value == "Quiet sidewalk"
+    app.button(key="review_0").click().run()
+    assert app.button(key="explorer_add").label == "Remove from baseline"
+    app.text_input(key="pick_label_baseline_episode_0").set_value("").run()
+    app.button(key="explorer_save").click().run()
+    assert read_selection(path, dataset_id="fixture", frames_per_case=3).picks("baseline")[0].title == "Step 0000"
+
+
+def test_comparison_scores_align_offsets_at_episode_boundaries() -> None:
+    import numpy as np
+
+    from drl_similarity.dashboard.comparison import Window, aligned_scores
+
+    reference = Window(0, np.array([[1, 0], [0, 1], [1, 0]]))
+    target = Window(-2, np.array([[1, 0], [0, 1], [1, 0], [1, 0]]))
+    offsets, scores = aligned_scores(reference, target, "cosine")
+    np.testing.assert_array_equal(offsets, [0, 1])
+    np.testing.assert_allclose(scores, [1, 0])
+
+
+def test_comparison_feature_order_and_magnitude() -> None:
+    import numpy as np
+
+    from drl_similarity.dashboard.comparison import Window, aligned_scores
+
+    reference = Window(0, np.array([[1, 2, 3], [1, 1, 3], [2, 2, 2]]))
+    target = Window(-1, np.array([[0, 0, 0], [1, 2, 9], [3, 2, 1], [1, 2, 3]]))
+    offsets, ranks = aligned_scores(reference, target, "spearman")
+    np.testing.assert_array_equal(offsets, [0, 1, 2])
+    np.testing.assert_allclose(ranks, [1, -np.sqrt(3) / 2, np.nan])
+    offsets, differences = aligned_scores(reference, target, "mean_absolute_difference")
+    np.testing.assert_array_equal(offsets, [0, 1, 2])
+    np.testing.assert_allclose(differences, [2, 5 / 3, 2 / 3])
+    offsets, dots = aligned_scores(reference, target, "dot_product")
+    np.testing.assert_array_equal(offsets, [0, 1, 2])
+    np.testing.assert_allclose(dots, [32, 8, 12])
+
+
 def test_matrix_page_axis_interactions() -> None:
     from streamlit.testing.v1 import AppTest
 
