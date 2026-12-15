@@ -73,11 +73,17 @@
   align-items: center;
 }
 .tabs {
-  border-bottom: 1px solid var(--rule);
   overflow: auto;
+}
+.tabs::after {
+  content: '';
+  flex: 1;
+  align-self: flex-end;
+  border-bottom: 1px solid var(--rule);
 }
 .tabs button {
   border: 1px solid transparent;
+  border-bottom-color: var(--rule);
   white-space: nowrap;
   border-radius: 7px 7px 0 0;
   padding: 9px 15px;

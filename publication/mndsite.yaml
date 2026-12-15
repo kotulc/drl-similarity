@@ -1,4 +1,4 @@
-title: Frogger representation study
+title: DRL-Similarity
 description: Explore recorded observations and compare learned representations in two Frogger checkpoints.
 icon: /assets/frog.svg
 repo_url: https://github.com/kotulc/drl-similarity
