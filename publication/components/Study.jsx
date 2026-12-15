@@ -1,10 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTheme } from 'next-themes'
 import styles from './Study.module.css'
 
 const root = (process.env.NEXT_PUBLIC_BASE_PATH || '') + '/assets/results/'
 const tabs = ['Frame selection', 'Similarity comparison', 'Appendix']
 const groups = ['baseline', 'danger']
-const colors = ['#1976d2', '#c65c19']
+// Keep the two group identities stable as the site accent changes.
+function usePlotColors() {
+  const { resolvedTheme } = useTheme()
+  const dark = resolvedTheme && resolvedTheme !== 'light'
+  return dark
+    ? {
+        groups: ['#72baff', '#ffa866'],
+        ink: '#e2e8f0',
+        neutral: '#202834',
+        grid: 'rgba(255,255,255,.15)',
+      }
+    : { groups: ['#1976d2', '#bd5313'], ink: '#334155', neutral: '#f8fafc', grid: 'rgba(0,0,0,.09)' }
+}
 const cap = (s) => s[0].toUpperCase() + s.slice(1)
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
 const fmt = (n) => (n == null ? '—' : n.toFixed(4))
@@ -130,6 +143,7 @@ function Frames({ picks, index, set }) {
 
 function Plot({ traces, layout }) {
   const el = useRef()
+  const { ink, grid } = usePlotColors()
   useEffect(() => {
     const node = el.current
     let active = true,
@@ -145,9 +159,12 @@ function Plot({ traces, layout }) {
           autosize: true,
           showlegend: false,
           margin: { l: 58, r: 16, b: 48, t: 16 },
-          font: { family: 'system-ui', size: 11, color: '#334155' },
-          plot_bgcolor: '#f7f9fc',
+          font: { family: 'system-ui', size: 11, color: ink },
+          paper_bgcolor: 'transparent',
+          plot_bgcolor: 'transparent',
           ...layout,
+          xaxis: { gridcolor: grid, zerolinecolor: grid, ...layout.xaxis },
+          yaxis: { gridcolor: grid, zerolinecolor: grid, ...layout.yaxis },
         },
         { displayModeBar: false, responsive: true },
       )
@@ -161,7 +178,7 @@ function Plot({ traces, layout }) {
       observer?.disconnect()
       chart?.purge(node)
     }
-  }, [traces, layout])
+  }, [traces, layout, ink, grid])
   return <div ref={el} style={{ height: layout.height, width: '100%', minWidth: 0 }} />
 }
 
@@ -190,7 +207,7 @@ function MapPlot({ model, picks, index, distance, label }) {
             textfont: { color: 'white' },
             marker: {
               size: dots.map((d) => (d.rank ? 23 : 28)),
-              color: dots.map((d) => (d.rank ? colors[0] : '#172d43')),
+              color: dots.map((d) => (d.rank ? '#126abe' : '#172d43')),
               line: { color: 'white', width: 1 },
             },
             hovertext: dots.map(
@@ -223,6 +240,7 @@ function differences(vectors, picks, index) {
 }
 
 function Heat({ map, limit }) {
+  const { groups: colors, neutral } = usePlotColors()
   const { group, n, values, delta } = map
   const width = Math.min(delta.length, 2 ** Math.ceil(Math.log2(Math.sqrt(delta.length * 2))))
   const grid = (xs) =>
@@ -242,9 +260,9 @@ function Heat({ map, limit }) {
             zmax: limit || 1,
             y: grid(delta).map((_, i) => i * width),
             colorscale: [
-              [0, '#096ac6'],
-              [0.5, '#f8fafc'],
-              [1, '#c65c19'],
+              [0, colors[0]],
+              [0.5, neutral],
+              [1, colors[1]],
             ],
             xgap: 1,
             ygap: 1,
@@ -273,6 +291,7 @@ function Heat({ map, limit }) {
 }
 
 function Stats({ models, picks, radius, label, metric, distance }) {
+  const { groups: colors } = usePlotColors()
   const steps = sequence(2 * radius + 1).map((i) => i - radius)
   function points(model, filter, ref) {
     const pairs = model.pairs.filter(([a, b]) => filter(a, b))
@@ -572,13 +591,15 @@ export default function Study() {
   return (
     <div className={styles.shell}>
       <div className={styles.page}>
-        <style>
-          {'body:has(.' +
-            styles.shell +
-            ') {overflow:hidden} body:has(.' +
-            styles.shell +
-            ') nav div:has(input) {display:none}'}
-        </style>
+        <style>{`
+          body:has(.${styles.shell}) { overflow: hidden }
+          @media (max-width: 600px) {
+            nav .site-logo span { font-size: 13px; line-height: 1.2; overflow-wrap: anywhere }
+            nav .site-logo img { flex-shrink: 0 }
+            nav .navbar-icons { gap: 2px }
+            .nextra-nav-container nav { padding-inline: 12px; gap: 4px }
+          }
+        `}</style>
         <div className={styles.tabs}>
           {tabs.map((title, i) => (
             <button key={title} aria-pressed={tab === i} onClick={() => open(i)}>

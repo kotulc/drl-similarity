@@ -1,6 +1,8 @@
 title: Frogger representation study
 description: Explore recorded observations and compare learned representations in two Frogger checkpoints.
 icon: /assets/frog.svg
+repo_url: https://github.com/kotulc/drl-similarity
+cards_view: false
 content: ./pages
 output: ./dist
 components: ./components
@@ -9,6 +11,5 @@ display:
   crumbs: false
   header: []
   toc: []
-  navbar: []
 theme:
   color: blue

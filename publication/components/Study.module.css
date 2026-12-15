@@ -3,13 +3,17 @@
   inset: var(--nextra-navbar-height, 4rem) 0 0;
   overflow: auto;
   z-index: 12;
-  background: white;
-  color: #192332;
+  background: var(--site-chrome-bg);
+  color: var(--site-gray-900);
   font:
     14px/1.55 system-ui,
     sans-serif;
-  --rule: #dce1e7;
-  --blue: #096ac6;
+  --surface: var(
+    --site-theme-surface,
+    color-mix(in srgb, var(--site-gray-900) 5%, var(--site-chrome-bg))
+  );
+  --rule: var(--site-gray-200);
+  --accent: var(--site-primary-600);
 }
 .page {
   max-width: 1216px;
@@ -36,20 +40,20 @@
 }
 .page p {
   margin: 10px 0 20px;
-  color: #475569;
+  color: var(--site-gray-600);
 }
 .page h1 + p {
   font-size: 16px;
 }
 .page small {
   display: block;
-  color: #64748b;
+  color: var(--site-gray-600);
   font-size: 12px;
 }
 .page button,
 .page select,
 .page input[type='number'] {
-  background: white;
+  background: var(--site-chrome-bg);
   color: inherit;
   font: inherit;
   border: 1px solid var(--rule);
@@ -59,7 +63,7 @@
 }
 .page button:hover,
 .page button[aria-pressed='true'] {
-  background: #f1f5f9;
+  background: var(--site-gray-100);
 }
 .tabs,
 .switch,
@@ -82,8 +86,8 @@
 .tabs button[aria-pressed='true'] {
   border-color: var(--rule);
   border-bottom-color: transparent;
-  box-shadow: inset 0 2px var(--blue);
-  background: #f7f9fc;
+  box-shadow: inset 0 2px var(--accent);
+  background: var(--surface);
 }
 .row {
   justify-content: space-between;
@@ -108,7 +112,7 @@
 }
 .switch button[aria-pressed='true'] {
   font-weight: 600;
-  border-color: #526070;
+  border-color: var(--site-gray-600);
 }
 .frames,
 .plots,
@@ -183,8 +187,8 @@
   padding: 5px;
 }
 .card .pick[aria-pressed='true'] {
-  border-color: #9bc5ef;
-  background: #edf6ff;
+  border-color: var(--accent);
+  background: var(--site-primary-100);
 }
 .pick img {
   height: 46px;
@@ -203,13 +207,13 @@
 .page select,
 .page input[type='number'] {
   display: block;
-  background: #f4f6f8;
+  background: var(--surface);
   width: 100%;
   margin-top: 6px;
   height: 41px;
 }
 .page input[type='checkbox'] {
-  accent-color: var(--blue);
+  accent-color: var(--accent);
 }
 .models {
   grid-template-columns: repeat(auto-fit, minmax(min(410px, 100%), 1fr));
@@ -241,7 +245,7 @@
   text-align: center;
 }
 .page th {
-  background: #f7f9fc;
+  background: var(--surface);
 }
 .scroll {
   overflow: auto;
@@ -252,7 +256,7 @@
   top: 0;
 }
 .zero {
-  background: #edf6ff;
+  background: var(--site-primary-100);
   font-weight: 600;
 }
 .guide {
