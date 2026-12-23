@@ -4,6 +4,7 @@ import styles from './Study.module.css'
 
 const root = (process.env.NEXT_PUBLIC_BASE_PATH || '') + '/assets/results/'
 const tabs = [
+  'Introduction',
   'Frame selection',
   'Similarity comparison',
   'Episode similarity',
@@ -259,7 +260,7 @@ function Heat({ map, limit }) {
   return (
     <>
       <h3>
-        {cap(group)} · · {delta.length} elements
+        {cap(group)} · {delta.length} elements
       </h3>
       <Plot
         traces={[
@@ -367,6 +368,42 @@ function Focus({ lines, focus, set, only, toggle }) {
     </div>
   )
 }
+function Magnitudes({ models, picks, index, means }) {
+  const lines = series(
+    picks,
+    sequence(picks.length).filter((i) => i !== index),
+    means,
+  )
+  return (
+    <details open>
+      <summary>Embedding magnitude</summary>
+      <p>L2 length at offset 0. Set means average individual lengths with the reference excluded.</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Pick</th>
+            {models.map((m) => (
+              <th key={m.name}>{cap(m.name)}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {[{ name: 'Reference / ' + pickName(picks[index], index), ids: [index] }, ...lines].map(
+            (l) => (
+              <tr key={l.name}>
+                <td>{l.name}</td>
+                {models.map((m) => (
+                  <td key={m.name}>{fmt(avg(l.ids.map((i) => m.lengths[i])))}</td>
+                ))}
+              </tr>
+            ),
+          )}
+        </tbody>
+      </table>
+    </details>
+  )
+}
+
 function Stats({ models, picks, radius, label, index, means }) {
   const [focus, set] = useState(''),
     [only, toggle] = useState(false)
@@ -928,6 +965,53 @@ function EpisodeCharts({ study, episode, metric, data, means, clusters, k, enabl
         value={step}
         set={jump}
       />
+      {!clusters && (
+        <details open>
+          <summary>Embedding magnitude</summary>
+          <p>
+            Episode L2 length at step {step} is <strong>{fmt(data.magnitudes[step])}</strong>. Dashed
+            lines show fixed reference lengths.
+          </p>
+          <Plot
+            traces={[
+              {
+                x,
+                y: x.map((t) => data.magnitudes[t]),
+                name: 'Episode',
+                mode: 'lines+markers',
+                marker: { size: 2 },
+                line: { color: ink, width: 1.4 },
+              },
+              ...lines.map((l) => ({
+                x,
+                y: x.map(() => avg(l.ids.map((i) => data.referenceLengths[i]))),
+                name: l.name,
+                mode: 'lines',
+                line: { color: l.color, dash: 'dash', width: 1.3 },
+              })),
+            ]}
+            layout={{
+              height: 340,
+              hovermode: 'x unified',
+              showlegend: true,
+              legend: { orientation: 'h', y: -0.28 },
+              xaxis: { title: 'Episode step' },
+              yaxis: { title: 'L2 length' },
+              shapes: [
+                {
+                  type: 'line',
+                  x0: step,
+                  x1: step,
+                  y0: 0,
+                  y1: 1,
+                  yref: 'paper',
+                  line: { width: 1, color: ink },
+                },
+              ],
+            }}
+          />
+        </details>
+      )}
       {clusters && <Trajectory {...{ data, lines, step, k, means }} focus={idx} />}
     </>
   )
@@ -951,6 +1035,7 @@ function Comparison({ study, index, set, visible, means, setMeans }) {
       const maps = differences(files[name].vectors, picks, index)
       return {
         name,
+        lengths: files[name].vectors.map((v) => Math.hypot(...v)),
         ...files[name].scores[metric],
         maps,
         limit: Math.max(...maps.flatMap((m) => m.delta.map(Math.abs))),
@@ -1012,6 +1097,7 @@ function Comparison({ study, index, set, visible, means, setMeans }) {
             />
             <Mean {...{ means, setMeans }} />
           </div>
+          <Magnitudes {...{ models, picks, index, means }} />
           <Stats key={index + '-' + means} {...{ models, picks, radius, label, index, means }} />
           <details open>
             <summary>Pick embeddings</summary>
@@ -1087,12 +1173,25 @@ function useResults(names, layer, visible) {
   return Object.fromEntries(names.map((name, i) => [name, cache[keys[i]]]))
 }
 
-export default function Study() {
+export default function Study({ tab = 0 }) {
   const study = useFile('study.json'),
-    guide = useFile('guide.html')
-  const [index, set] = useState(0),
-    [tab, open] = useState(0),
-    [means, setMeans] = useState(false)
+    guide = useFile(tab === 0 ? 'introduction.html' : 'guide.html')
+  const [index, choosePick] = useState(0),
+    [means, chooseMeans] = useState(false)
+  useEffect(() => {
+    if (!study) return
+    const saved = Number(sessionStorage.getItem('frogger.pick'))
+    if (study.picks[saved]) choosePick(saved)
+    chooseMeans(sessionStorage.getItem('frogger.means') === 'true')
+  }, [study])
+  function set(i) {
+    choosePick(i)
+    sessionStorage.setItem('frogger.pick', String(i))
+  }
+  function setMeans(value) {
+    chooseMeans(value)
+    sessionStorage.setItem('frogger.means', String(value))
+  }
   return (
     <div className={styles.shell}>
       <div className={styles.page}>
@@ -1106,9 +1205,17 @@ export default function Study() {
         `}</style>
         <div className={styles.tabs}>
           {tabs.map((title, i) => (
-            <button key={title} aria-pressed={tab === i} onClick={() => open(i)}>
+            <a
+              key={title}
+              aria-current={tab === i ? 'page' : undefined}
+              href={
+                (process.env.NEXT_PUBLIC_BASE_PATH || '') +
+                '/' +
+                (i ? title.toLowerCase().replaceAll(' ', '-') + '/' : '')
+              }
+            >
               {title}
-            </button>
+            </a>
           ))}
         </div>
         <h1>{tabs[tab]}</h1>
@@ -1116,18 +1223,28 @@ export default function Study() {
           <p>{study === false ? 'Cannot load study. Please reload.' : 'Loading study…'}</p>
         ) : (
           <>
-            {tab === 0 && <Frames picks={study.picks} index={index} set={set} />}
+            {tab === 0 &&
+              (guide ? (
+                <div className={styles.guide} dangerouslySetInnerHTML={{ __html: guide }} />
+              ) : (
+                <p>
+                  {guide === false
+                    ? 'Cannot load introduction. Please reload.'
+                    : 'Loading introduction...'}
+                </p>
+              ))}
+            {tab === 1 && <Frames picks={study.picks} index={index} set={set} />}
             <Comparison
               study={study}
               index={index}
               set={set}
-              visible={tab === 1}
+              visible={tab === 2}
               {...{ means, setMeans }}
             />
-            {(tab === 2 || tab === 3) && (
-              <Episodes key={tab} clusters={tab === 3} {...{ study, means, setMeans }} />
+            {(tab === 3 || tab === 4) && (
+              <Episodes key={tab} clusters={tab === 4} {...{ study, means, setMeans }} />
             )}
-            {tab === 4 && (
+            {tab === 5 && (
               <>
                 <p>
                   This published snapshot contains six saved picks. The recording and editing

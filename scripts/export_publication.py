@@ -15,7 +15,7 @@ from drl_similarity.config import load_config
 from drl_similarity.dashboard import charts, episode
 from drl_similarity.dashboard.comparison import comparison_scale
 from drl_similarity.dashboard.data import load_dashboard_data, select_rows, stack_strip
-from drl_similarity.dashboard.pages import appendix
+from drl_similarity.dashboard.pages import appendix, introduction
 from drl_similarity.dashboard.pages import similarity_comparison as comparison
 from drl_similarity.scenarios.selection import read_selection
 
@@ -119,6 +119,8 @@ def export_episodes(directory, manifest, data, run_id, inputs, name, layer, pick
         write(
             f"episode-{key}-{name}-{layer}.json",
             dict(
+                magnitudes=np.linalg.norm(x.astype(float), axis=1).round(7).tolist(),
+                referenceLengths=np.linalg.norm(refs.astype(float), axis=1).round(7).tolist(),
                 scores=scores,
                 xy=xy.round(7).tolist(),
                 variance=shares.tolist(),
@@ -146,6 +148,7 @@ def export():
     picks = [pick for _, pick in items]
     OUT.mkdir(parents=True, exist_ok=True)
     guide = StaticGuide()
+    (OUT / "introduction.html").write_text(guide.md.render(introduction.INTRO), encoding="utf8")
     with patch.object(appendix, "st", guide), patch.object(appendix.ui, "workspace_heading"):
         appendix.render(data)
     (OUT / "guide.html").write_text("".join(guide.parts), encoding="utf8")

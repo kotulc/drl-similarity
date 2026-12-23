@@ -91,7 +91,31 @@ def render(data: DashboardData) -> None:
             st.caption("The difference requires a comparison pick in both baseline and danger.")
             fig.update_yaxes(visible=False, row=3, col=1)
             fig.update_yaxes(domain=[0.08, 0.8], row=2, col=1)
-            inspect_step(ep, selected, fig, values if show_means else None)
+            step = inspect_step(ep, selected, fig, values if show_means else None)
+        with st.expander("Embedding magnitude", expanded=True):
+            st.caption("Episode L2 length at each step. Dashed lines show fixed reference lengths.")
+            lengths = np.linalg.norm(ep.vectors[ep.steps].astype(float), axis=1)
+            refs = np.linalg.norm(ep.references.astype(float), axis=1)
+            chart = go.Figure(go.Scatter(x=ep.steps, y=lengths, name="Episode", mode="lines"))
+            for i in selected:
+                label = ep.labels[i]
+                ids = [j for j in selected if ep.labels[j] == label] if show_means else [i]
+                if i != ids[0]:
+                    continue
+                value = float(refs[ids].mean())
+                chart.add_scatter(
+                    x=ep.steps,
+                    y=np.full(len(ep.steps), value),
+                    name=f"{label.capitalize()} mean" if show_means else ep.title(i),
+                    mode="lines",
+                    line=dict(color=ep.color(i), dash="dash", width=1),
+                )
+            chart.add_vline(x=step, line_width=1, line_color="#8394a6")
+            chart.update_layout(
+                xaxis_title="Episode step", yaxis_title="L2 length", legend_orientation="h",
+                hovermode="x unified", height=340,
+            )
+            st.plotly_chart(ui.themed_plot(chart), width="stretch", theme=None)
             return
         gap = values["danger"] - values["baseline"]
         if ep.metric in DISTANCE_METRICS:

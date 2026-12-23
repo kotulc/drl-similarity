@@ -9,6 +9,8 @@ content: ./pages
 output: ./dist
 components: ./components
 assets: ./assets
+nav_order:
+  "": [frame-selection, similarity-comparison, episode-similarity, episode-clusters, appendix]
 display:
   crumbs: false
   header: []

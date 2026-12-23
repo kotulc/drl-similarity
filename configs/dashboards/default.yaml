@@ -3,7 +3,7 @@ kind: dashboard
 id: default-dashboard-v1
 
 title: Frogger representation study
-default_page: scenario_explorer
+default_page: introduction
 default_filters:
   checkpoint: strong
   layer: policy_features

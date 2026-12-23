@@ -271,7 +271,7 @@ def inspect_step(
     means: dict[str, np.ndarray] | None = None,
     *,
     step: int | None = None,
-) -> None:
+) -> int:
     chart = st.empty()
     if step is None:
         step = step_control(ep)
@@ -291,7 +291,7 @@ def inspect_step(
             hide_index=True,
             width="stretch",
         )
-        return
+        return step
     table.dataframe(
         [
             {
@@ -305,3 +305,4 @@ def inspect_step(
         hide_index=True,
         width="stretch",
     )
+    return step

@@ -290,6 +290,32 @@ def _element_differences(cases, anchor, model):
     return result
 
 
+def _magnitudes(cases, models, anchor, means):
+    with st.expander("Embedding magnitude", expanded=True):
+        st.caption(
+            "L2 length at offset 0. The reference is separate. "
+            "Set means average the lengths of the remaining picks."
+        )
+        rows = {}
+        for name, model in models.items():
+            lengths = defaultdict(list)
+            for group, picks in cases.items():
+                for i, pick in enumerate(picks):
+                    window = model.windows.get(pick.location)
+                    if window is None:
+                        continue
+                    label = f"{group.capitalize()} {i + 1} / {pick.title}"
+                    if pick.location == anchor.location:
+                        label = f"Reference / {label}"
+                    elif means:
+                        label = f"{group.capitalize()} mean"
+                    vector = window.activations[-window.first_offset]
+                    lengths[label].append(np.linalg.norm(vector.astype(float)))
+            for label, values in lengths.items():
+                rows.setdefault(label, {"Pick": label})[name.capitalize()] = float(np.mean(values))
+        st.dataframe(list(rows.values()), hide_index=True, width="stretch")
+
+
 def _embedding_heatmaps(cases, models, anchor):
     maps = {name: _element_differences(cases, anchor, model) for name, model in models.items()}
     limits = {
@@ -606,4 +632,5 @@ def render(data: DashboardData) -> None:
                 "Pair counts change at episode boundaries. A pick at step 0 contributes only at offsets 0 and later."
             )
         _reference_charts(anchor, cases, models, metric, show_means)
+        _magnitudes(cases, models, anchor, show_means)
         _embedding_explorer(cases, models, metric, items, reference_index)

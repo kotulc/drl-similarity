@@ -5,6 +5,11 @@ dashboard](https://kotulc.github.io/drl-similarity/) displays a read-only
 snapshot. **Save set** changes your local selection. Exporting updates local
 files. Pushing those files to `main` updates the public site.
 
+The Introduction is the site landing page. Each tab has a corresponding MDX
+file in `publication/pages` so Browse pages and direct links open the same view.
+The exporter renders the introduction and appendix and calculates L2 lengths
+for each episode step and saved reference.
+
 Run the PowerShell commands below from the repository root.
 
 ## 1. Launch the editable dashboard

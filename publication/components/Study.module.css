@@ -94,7 +94,9 @@ article > main:has(> .shell) {
   align-self: flex-end;
   border-bottom: 1px solid var(--rule);
 }
-.tabs button {
+.tabs a {
+  text-decoration: none;
+  color: inherit;
   border: 1px solid transparent;
   border-bottom-color: var(--rule);
   white-space: nowrap;
@@ -102,7 +104,7 @@ article > main:has(> .shell) {
   padding: 9px 15px;
   font-size: 13.6px;
 }
-.tabs button[aria-pressed='true'] {
+.tabs a[aria-current] {
   border-color: var(--rule);
   border-bottom-color: transparent;
   box-shadow: inset 0 2px var(--accent);
@@ -303,7 +305,7 @@ article > main:has(> .shell) {
   .plots {
     grid-template-columns: 1fr;
   }
-  .tabs button {
+  .tabs a {
     font-size: 12px;
     padding: 8px 6px;
   }

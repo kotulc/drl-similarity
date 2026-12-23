@@ -130,6 +130,18 @@ and divide by the two vector lengths.</p>
 activation vectors point in similar directions. A score of 0.86 does <strong>not</strong>
 mean an 86% chance of danger. Rewards and lost lives mark events on the
 timeline and do not enter the score.</p>
+</details><details><summary>Embedding magnitude and the heatmap</summary><p><strong>Magnitude</strong> is the L2 norm of one embedding. Square every raw element, sum
+the squares and take the square root. Compare lengths within a layer and checkpoint.
+A longer vector can come from a few large activations or many smaller ones.</p>
+<p>Similarity comparison shows lengths at offset zero. Episode similarity shows
+the changing length of the episode embedding alongside fixed reference lengths.
+With Mean similarity enabled, the displayed set length averages the individual
+lengths of the contributing picks. The selected comparison reference stays separate.</p>
+<p><strong>Dot product = length of A x length of B x cosine similarity.</strong>
+The heatmap instead subtracts each reference element from the corresponding
+pick element. Element offset indicates a column in the wrapped vector, not time.
+Doubling a nonzero vector doubles its dot product with a fixed reference,
+leaves its direction unchanged and changes every nonzero element.</p>
 </details><details><summary>Mean similarity and danger advantage</summary><p><strong>Mean similarity</strong> averages the available pair scores after computing the
 metric. In Similarity comparison, each set line averages the selected reference's
 scores against the other available picks in that set. The reference never
@@ -287,6 +299,49 @@ comparison chart. In Episode similarity, select A's recording and check B.</p>
 </table>
 <p>Here A1 means step 1 in A's recording. The first scores match because both
 pages use the same two stacks. Only Similarity comparison advances B. These example values refer to the saved snapshot.</p>
+</details><details><summary>Why Danger 1 scores highly despite large heatmap differences</summary><p>Use <strong>Baseline 2 (Start Reward 3)</strong> as the reference at offset 0 with
+<strong>Strong / policy_features</strong>. Its 512-element embedding has length 8.19.</p>
+<table>
+<thead>
+<tr>
+<th>Pick</th>
+<th style="text-align:right">Length</th>
+<th style="text-align:right">Dot product</th>
+<th style="text-align:right">Cosine</th>
+<th style="text-align:right">Mean absolute difference</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Danger 1 (Start in traffic)</td>
+<td style="text-align:right">11.47</td>
+<td style="text-align:right">93.06</td>
+<td style="text-align:right">0.9905</td>
+<td style="text-align:right">0.0883</td>
+</tr>
+<tr>
+<td>Danger 2 (Middle of traffic)</td>
+<td style="text-align:right">8.50</td>
+<td style="text-align:right">69.13</td>
+<td style="text-align:right">0.9929</td>
+<td style="text-align:right">0.0197</td>
+</tr>
+<tr>
+<td>Danger 3 (Early traffic)</td>
+<td style="text-align:right">8.19</td>
+<td style="text-align:right">66.72</td>
+<td style="text-align:right">0.9945</td>
+<td style="text-align:right">0.0163</td>
+</tr>
+</tbody>
+</table>
+<p>Danger 1 has the largest dot product even though its average absolute heatmap
+difference is 5.4 times that of Danger 3. Its greater length outweighs the
+small difference in direction. The danger mean is <strong>76.30</strong>. The baseline mean
+is <strong>53.07</strong>, averaging Baseline 1 (36.48) and Baseline 3 (69.66) with the
+reference excluded. Baseline 1 has a particularly short vector (4.88).
+These two unusual lengths help explain the gap. This snapshot does not establish
+that danger generally increases activation strength.</p>
 </details><details><summary>Strong and Weak checkpoints · Why the rankings changed</summary><p><strong>Strong · checkpoint_70000</strong></p>
 <p>Each row compares one saved stack with the same reference. The rows are ordered
 by cosine similarity. Length is the Euclidean norm of the candidate vector.</p>
