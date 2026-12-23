@@ -98,6 +98,58 @@ def reset_to_defaults(data: DashboardData) -> None:
     )
 
 
+def themed_plot(fig: go.Figure) -> go.Figure:
+    """Blend Plotly surfaces into Streamlit while retaining explicit trace colors."""
+    dark = st.context.theme.type == "dark"
+    return fig.update_layout(
+        template="plotly_dark" if dark else "plotly_white",
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        legend_bgcolor="rgba(0,0,0,0)",
+        font_color="#fafafa" if dark else "#31333f",
+        hoverlabel=dict(
+            bgcolor="#182331" if dark else "#ffffff",
+            bordercolor="#91a4bc" if dark else "#64748b",
+            font=dict(color="#f8fafc" if dark else "#172435", size=14),
+            namelength=-1,
+            align="left",
+        ),
+    )
+
+
+def line_focus(names: list[str], key: str) -> tuple[str | None, bool]:
+    """Choose a trace without filtering the observations used for analysis."""
+    a, b = st.columns([2, 1], vertical_alignment="bottom")
+    focus = a.selectbox("Focus line", names, index=None, placeholder="All lines",
+                        key=f"{key}_focus", accept_new_options=False)
+    isolate = b.checkbox("Only show focused line", disabled=focus is None,
+                         key=f"{key}_only", help="Changes the chart only. All selected picks still contribute to the calculations.")
+    return focus, isolate
+
+
+def emphasize_line(fig: go.Figure, focus: str | None, isolate: bool, *, timeline: bool = False) -> None:
+    """Draw the focus last. Leave events, fills and derived plots intact."""
+    if focus is None:
+        return
+    lines = [t for t in fig.data if t.type=="scatter" and t.mode=="lines+markers"]
+    target = next((t for t in lines if t.name==focus),None)
+    if target is None:
+        return
+    for trace in lines:
+        if trace is not target:
+            trace.opacity = 0.65 if timeline else 0.18
+            if timeline:
+                trace.line.width = 0.8
+                trace.marker.size = 1.5
+            trace.visible = not isolate
+            trace.hoverinfo = "skip"
+            trace.hovertemplate = None
+    target.line.width = 1.1 if timeline else 3.5
+    target.marker.size = 2 if timeline else np.asarray(target.marker.size) + 2
+    target.opacity = 1
+    fig.data = tuple(t for t in fig.data if t is not target) + (target,)
+
+
 def chart_options(data: DashboardData, *, height: int = 380) -> charts.ChartOptions:
     return charts.ChartOptions(
         capability_order=_merge(data.dashboard.theme.capability_order, data.study.capabilities),
@@ -106,6 +158,7 @@ def chart_options(data: DashboardData, *, height: int = 380) -> charts.ChartOpti
         show_raw=bool(st.session_state.get(state.SHOW_RAW, True)),
         max_heatmap_samples=int(data.dashboard.charts.max_heatmap_samples),
         height=height,
+        template="plotly_dark" if st.context.theme.type == "dark" else "plotly_white",
         dark=st.context.theme.type == "dark",
     )
 
@@ -160,6 +213,35 @@ def shell(data: DashboardData) -> None:
 def options_bar() -> st.delta_generator.DeltaGenerator:
     """Shaded full-width container for a page's controls."""
     return st.container(key="options")
+
+
+def reference_picker(items, dataset: str, key: str) -> int:
+    """Remember the selected comparison pick by its recorded location."""
+    memory = f"reference_location_{dataset}"
+    locations = [pick.location for _,pick in items]
+    labels = [f"{pick.title} / {group} / {pick.episode} / step {pick.step}" for group,pick in items]
+    if key not in st.session_state:
+        previous = st.session_state.get(memory)
+        st.session_state[key] = locations.index(previous) if previous in locations else 0
+    index = st.selectbox("Reference pick",range(len(items)),format_func=labels.__getitem__,key=key,
+        help="Both recordings advance by the same offset from their saved steps. The reference is excluded from its own comparisons.")
+    st.session_state[memory] = locations[index]
+    return index
+
+
+def set_means_control() -> bool:
+    """Keep the preference when Streamlit removes an inactive page's widgets."""
+    key = "_show_set_means_widget"
+    def remember() -> None:
+        st.session_state["show_set_means"] = st.session_state[key]
+
+    return st.toggle(
+        "Mean similarity",
+        value=st.session_state.get("show_set_means", False),
+        key=key,
+        on_change=remember,
+        help="Replace individual scores with set averages. Missing scores are skipped.",
+    )
 
 
 def workspace_heading(data: DashboardData, title: str, description: str) -> None:

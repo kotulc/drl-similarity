@@ -3,5 +3,7 @@
 PAGE_ORDER: tuple[tuple[str, str], ...] = (
     ("scenario_explorer", "Frame selection"),
     ("similarity_comparison", "Similarity comparison"),
+    ("episode_contrast", "Episode similarity"),
+    ("episode_clusters", "Episode clusters"),
     ("appendix", "Appendix"),
 )

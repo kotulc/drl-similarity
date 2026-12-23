@@ -1,0 +1,133 @@
+"""Compare an episode against baseline and danger reference frames."""
+
+import numpy as np
+import plotly.graph_objects as go
+import streamlit as st
+
+from drl_similarity.dashboard import components as ui
+from drl_similarity.dashboard.charts import DISTANCE_METRICS
+from drl_similarity.dashboard.data import DashboardData
+from drl_similarity.dashboard.episode_view import (
+    COLORS,
+    group_scores,
+    inspect_step,
+    load_episode,
+    timeline,
+)
+
+
+def render(data: DashboardData) -> None:
+    with st.container(key="frame_workspace"):
+        ep = load_episode(
+            data,
+            "Episode similarity",
+            "Each checked pick stays fixed. Its line compares that embedding with every step of the selected recording.",
+        )
+        if ep is None:
+            return
+        fig = timeline(ep, [0.14, 0.43, 0.43])
+        show_means = ui.set_means_control()
+        values = {}
+        selected = []
+        labels = list(dict.fromkeys(ep.labels))
+        for col, label in zip(st.columns(len(labels)), labels, strict=True):
+            indices = [i for i, case in enumerate(ep.labels) if case == label]
+            panel = col.container(border=True, key=f"contrast_{label}_list")
+            panel.markdown(f"**{label.capitalize()} references**")
+            group = []
+            for i in indices:
+                pick = ep.picks[i]
+                if panel.checkbox(
+                    pick.title,
+                    value=True,
+                    key=f"contrast_{label}_pick_{pick.episode}_{pick.step}",
+                    help=f"{pick.episode} · Step {pick.step}",
+                ):
+                    group.append(i)
+            if not group:
+                continue
+            selected.extend(group)
+            if show_means:
+                values.update(group_scores(ep, group))
+                continue
+            best = np.fmin if ep.metric in DISTANCE_METRICS else np.fmax
+            values[label] = best.reduce(ep.scores[:, group], axis=1)
+            for i in group:
+                fig.add_trace(
+                    go.Scatter(
+                        x=ep.steps,
+                        y=ep.scores[:, i],
+                        name=ep.title(i),
+                        mode="lines+markers",
+                        line=dict(color=ep.color(i), width=0.8),
+                        marker=dict(color=ep.color(i), size=1.5, line=dict(width=0)),
+                    ),
+                    row=2,
+                    col=1,
+                )
+        if not selected:
+            st.info("Check at least one reference pick to see its similarity across the episode.")
+            return
+        if show_means:
+            for label, scores in values.items():
+                fig.add_trace(
+                    go.Scatter(
+                        x=ep.steps,
+                        y=scores,
+                        name=f"{label.capitalize()} mean",
+                        mode="lines+markers",
+                        line=dict(color=COLORS.get(label, "#7851a9"), width=0.8),
+                        marker=dict(size=1.5, line=dict(width=0)),
+                    ),
+                    row=2,
+                    col=1,
+                )
+        focus, isolate = ui.line_focus(
+            [t.name for t in fig.data if t.mode == "lines+markers"], "episode_similarity"
+        )
+        ui.emphasize_line(fig, focus, isolate, timeline=True)
+        fig.update_yaxes(title=ep.metric_label, row=2, col=1)
+        if not {"baseline", "danger"}.issubset(values):
+            st.caption("The difference requires a comparison pick in both baseline and danger.")
+            fig.update_yaxes(visible=False, row=3, col=1)
+            fig.update_yaxes(domain=[0.08, 0.8], row=2, col=1)
+            inspect_step(ep, selected, fig, values if show_means else None)
+            return
+        gap = values["danger"] - values["baseline"]
+        if ep.metric in DISTANCE_METRICS:
+            gap = -gap
+        for label, clip in [("danger", np.maximum), ("baseline", np.minimum)]:
+            fig.add_trace(
+                go.Scatter(
+                    x=ep.steps,
+                    y=clip(gap, 0),
+                    mode="lines",
+                    fill="tozeroy",
+                    line=dict(color=COLORS[label], width=0),
+                    showlegend=False,
+                    hoverinfo="skip",
+                ),
+                row=3,
+                col=1,
+            )
+        fig.add_trace(
+            go.Scatter(
+                x=ep.steps,
+                y=gap,
+                name="Danger advantage",
+                mode="lines" if len(gap) > 1 else "markers",
+                line=dict(color="#717982", width=1),
+            ),
+            row=3,
+            col=1,
+        )
+        fig.update_yaxes(title="Difference", zeroline=True, zerolinewidth=2, row=3, col=1)
+        st.caption(
+            "Above zero favors danger (orange). Below zero favors baseline (blue). "
+            + (
+                "The difference compares set means."
+                if show_means
+                else "The difference compares the best available score in each set."
+            )
+        )
+        inspect_step(ep, selected, fig, values if show_means else None)

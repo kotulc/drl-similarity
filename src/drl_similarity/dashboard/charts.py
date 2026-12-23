@@ -896,12 +896,26 @@ def artifact_graph(nodes: Sequence[tuple[str, str, str]], edges: Sequence[tuple[
     return _layout(fig, options, height=240)
 
 
+PICK_SHADES = {
+    "baseline": ("#105393", "#1976d2", "#459beb", "#3058b2", "#127aac", "#6685cc"),
+    "danger": ("#a3380b", "#d4541b", "#ef8937", "#b64624", "#c97912", "#e36449"),
+    "goal": ("#006555", "#008672", "#30ac93", "#117955", "#139688", "#45a873"),
+}
+
+
+def pick_color(label: str, index: int) -> str:
+    """Use saved order within the set, independent of filtering and rank."""
+    shades = PICK_SHADES.get(label, ("#513280", "#7851a9", "#a178cf"))
+    return shades[index % len(shades)]
+
+
 def episode_events(
     rewards: np.ndarray,
     lives: np.ndarray,
     picks: dict[str, list[int]],
     current: int,
     options: ChartOptions,
+    pick_colors: dict[str, list[str]] | None = None,
 ) -> go.Figure:
     """One row per event type (reward, life lost, each case's picks) along the episode steps.
 
@@ -918,7 +932,7 @@ def episode_events(
         fig.add_trace(
             go.Scatter(
                 x=steps, y=[name] * len(steps), mode="markers", name=name, showlegend=False,
-                marker={"symbol": symbol, "size": 11, "color": color},
+                marker={"symbol": symbol, "size": 11, "color": (pick_colors or {}).get(name, color)},
                 hovertemplate=f"{name} · step %{{x}}<extra></extra>",
             )
         )  # fmt: skip

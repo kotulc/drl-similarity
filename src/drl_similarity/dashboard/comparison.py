@@ -15,6 +15,7 @@ from drl_similarity.activations.store import load_activation_bundle
 from drl_similarity.agents.registry import get_algorithm_adapter
 from drl_similarity.artifacts.manifest import sha256_file
 from drl_similarity.config import AlgorithmConfig
+from drl_similarity.dashboard.data import DashboardData, select_rows
 from drl_similarity.errors import ExtractionError
 from drl_similarity.metrics import vector
 
@@ -145,3 +146,37 @@ def aligned_scores(
         for start in range(0, len(a), 32)
     ]
     return np.arange(lo, hi), np.concatenate(values) if values else np.empty(0)
+
+
+def comparison_metrics(data: DashboardData) -> list[str]:
+    metrics = ["cosine", "dot_product", "correlation", "spearman", "mean_absolute_difference"]
+    if data.study.activations_dir and "normalized_euclidean" in data.study.metrics:
+        metrics.append("normalized_euclidean")
+    return metrics
+
+
+def comparison_scale(
+    data: DashboardData, run_id: str, checkpoint: str, layer: str, metric: str
+) -> vector.Standardizer | None:
+    if metric != "normalized_euclidean" or not data.study.activations_dir:
+        return None
+    published = select_rows(
+        data.summaries, run_id=run_id, checkpoint=checkpoint, layer=layer, metric=metric
+    )
+    all_clips = published["preprocessing"].str.contains("fit_on_all_clips", na=False).any()
+    return distance_standardizer(
+        data.study.activations_dir,
+        data.study.metrics_manifest_sha256,
+        run_id,
+        checkpoint,
+        layer,
+        train_only=not all_clips,
+    )
+
+
+def set_mean(scores: np.ndarray) -> np.ndarray:
+    """Mean across picks per step, keeping gaps where no score is available."""
+    valid = np.isfinite(scores)
+    counts = valid.sum(axis=1)
+    totals = np.sum(scores, where=valid, axis=1, dtype=float)
+    return np.divide(totals, counts, out=np.full(len(scores), np.nan), where=counts > 0)

@@ -116,6 +116,7 @@ def _play_episode(
 ) -> dict[str, Any]:
     """Roll out one episode and count declared game events."""
     wrapped_return, length, lives_lost, goals = 0.0, 0, 0, 0
+    frogger = getattr(getattr(env, "spec", None), "id", None) == "ALE/Frogger-v5"
     lives = info.get("lives")
     done = False
     started = time.perf_counter()
@@ -125,7 +126,8 @@ def _play_episode(
         observation, reward, terminated, truncated, info = env.step(action)
         wrapped_return += float(reward)
         length += 1
-        goals += reward > 0
+        # In unclipped ALE Frogger a forward hop pays one point.
+        goals += reward > (1 if frogger else 0)
 
         # A drop in the emulator's life counter is an event, not an episode boundary
         new_lives = info.get("lives", lives)

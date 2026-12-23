@@ -532,3 +532,39 @@ SELECTION_RULES.register("last_checkpoint", last_checkpoint)
 | `Existing ... artifact is stale` | config changed since extraction/analysis; rerun with `--force` or use `run-study` |
 | resumed DQN dips briefly | the replay buffer is not checkpointed and refills after resume |
 | "Page not found" dialog on a pasted deep link | Streamlit quirk; the page still renders, use the sidebar |
+
+### PPO Frogger replication
+
+Run from the repository root in the project environment.
+
+```powershell
+$env:OMP_NUM_THREADS = "3"
+$env:MKL_NUM_THREADS = "3"
+drl-sim train --config configs/experiments/frogger-ppo.yaml
+python scripts/finish_frogger_ppo.py
+```
+
+This uses the full DQN study's environment, seed, evaluation suites and selection
+rules. PPO uses one environment, 512-step rollouts, 64-sample minibatches and
+an entropy coefficient of 0.01. The budget rounds up to 10,000,384 steps.
+The output layer is action logits. The final suite has 30 episodes per selected
+checkpoint. Selection still ranks mean return, so check success rates before
+describing the strongest checkpoint as a winner.
+
+The finishing script writes `runs/frogger-ppo-seed-1/frogger-results.csv`.
+For this unclipped four-frame setup, a reward above one identifies a home
+bonus. See the [Atari scoring table](https://vgpavilion.com/games/frogger/atari-2600/frogger-atari-2600-manual/frogger-atari-2600-manual.pdf#page=8).
+Home rate is the fraction of episodes with at least one crossing. Board clear
+rate requires at least five in one episode. Historical DQN demo goal counts
+include ordinary hops. Re-evaluate those checkpoints before comparing rates.
+
+Review the candidate clips in `data/scenarios/frogger-ppo.yaml` as described
+above. The study needs 20 approved clips per label. If crossings are scarce,
+report the shortfall and collect more independent episodes. Keep the home
+threshold fixed. After review, use the following commands.
+
+```powershell
+drl-sim validate-scenarios --config configs/studies/frogger-ppo.yaml
+drl-sim run-study --config configs/studies/frogger-ppo.yaml
+drl-sim dashboard --config configs/studies/frogger-ppo.yaml
+```

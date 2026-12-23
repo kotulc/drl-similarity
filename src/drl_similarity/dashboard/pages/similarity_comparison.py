@@ -17,9 +17,11 @@ from drl_similarity.dashboard import components as ui
 from drl_similarity.dashboard.comparison import (
     Window,
     aligned_scores,
-    distance_standardizer,
+    comparison_metrics,
+    comparison_scale,
     feature_ranks,
     recorded_windows,
+    set_mean,
 )
 from drl_similarity.dashboard.data import DashboardData, select_rows
 from drl_similarity.metrics.vector import Standardizer
@@ -28,16 +30,15 @@ from drl_similarity.study_io import RunInfo
 
 
 STYLE = Path(__file__).with_name("frame_selection.css")
-GROUP_COLORS = ("#1976d2", "#c65c19")
 
 
 @dataclass(frozen=True)
-class GroupScores:
+class PickScores:
     name: str
     offsets: np.ndarray
-    means: np.ndarray
-    details: list[str]
-    counts: list[int]
+    scores: np.ndarray
+    color: str
+    is_mean: bool = False
 
 
 def _recordings(
@@ -69,68 +70,81 @@ def _eligible_runs(data: DashboardData) -> dict[str, RunInfo]:
     }
 
 
-def _group_scores(
-    name: str,
-    pairs: list[tuple[FramePick, FramePick]],
-    windows: dict[tuple[str, int], Window],
-    metric: str,
-    scale: Standardizer | None,
-) -> GroupScores:
-    """Average only finite comparisons available at each real episode offset."""
-    samples: dict[int, list[tuple[str, float]]] = defaultdict(list)
-    for target, reference in pairs:
-        if target.location == reference.location:
+def _pick_scores(pick, pair, cases, model, metric) -> list[PickScores]:
+    target = model.windows.get(pick.location)
+    if target is None:
+        return []
+    lines = []
+    for group in pair:
+        for index, other in enumerate(cases[group]):
+            reference = model.windows.get(other.location)
+            if reference is None or other.location == pick.location:
+                continue
+            offsets, scores = aligned_scores(target, reference, metric, model.scale)
+            if np.isfinite(scores).any():
+                lines.append(
+                    PickScores(
+                        f"{group.capitalize()} {index+1} / {other.title}",
+                        offsets,
+                        scores,
+                        charts.pick_color(group, index),
+                    )
+                )
+    return lines
+
+
+def _set_scores(anchor, cases, model, metric):
+    """Average the selected reference's valid scores per set at each offset."""
+    lines = []
+    for group in cases:
+        members = _pick_scores(anchor, (group,), cases, model, metric)
+        if not members:
             continue
-        if target.location not in windows or reference.location not in windows:
-            continue
-        offsets, values = aligned_scores(
-            windows[target.location], windows[reference.location], metric, scale
+        offsets = np.unique(np.concatenate([line.offsets for line in members]))
+        scores = np.full((len(offsets), len(members)), np.nan)
+        for col, line in enumerate(members):
+            scores[np.searchsorted(offsets, line.offsets), col] = line.scores
+        lines.append(
+            PickScores(
+                f"{group.capitalize()} mean",
+                offsets,
+                set_mean(scores),
+                charts.pick_color(group, 0),
+                is_mean=True,
+            )
         )
-        for offset, value in zip(offsets, values, strict=True):
-            if np.isfinite(value):
-                samples[int(offset)].append((reference.title, float(value)))
-    if not samples:
-        return GroupScores(name, np.array([]), np.array([]), [], [])
-    offsets = np.arange(min(samples), max(samples) + 1)
-    means = []
-    details = []
-    counts = []
-    for offset in offsets:
-        entries = samples[offset]
-        counts.append(len(entries))
-        means.append(np.mean([value for _, value in entries]) if entries else np.nan)
-        details.append("<br>".join(f"{escape(title)} · {value:.4f}" for title, value in entries))
-    return GroupScores(name, offsets, np.asarray(means), details, counts)
+    return lines
 
 
-def _chart(lines: list[GroupScores], metric: str, limits: list[float]) -> go.Figure:
+def _chart(lines: list[PickScores], metric: str, limits: list[float] | None) -> go.Figure:
     figure = go.Figure()
-    for i, line in enumerate(lines):
-        if not line.offsets.size:
-            continue
+    for line in lines:
         figure.add_scatter(
             name=escape(line.name),
             x=line.offsets,
-            y=line.means,
+            y=line.scores,
             mode="lines+markers",
-            line=dict(color=GROUP_COLORS[i], width=2, dash="dash" if i else "solid"),
-            marker=dict(
-                symbol="diamond" if i else "circle", size=np.where(line.offsets == 0, 9, 5)
+            line=dict(
+                color=line.color,
+                width=3 if line.is_mean else 2,
+                dash="dash" if line.is_mean else "solid",
             ),
-            text=line.details,
-            customdata=line.counts,
-            hovertemplate="<b>%{fullData.name}</b> · mean %{y:.4f}<br>%{customdata} picks<br>%{text}<extra></extra>",
+            marker=dict(
+                color=line.color,
+                symbol="diamond" if line.is_mean else "circle",
+                size=np.where(line.offsets == 0, 9, 5),
+            ),
+            hovertemplate=escape(line.name.split(" / ", 1)[0]) + " · %{y:.4f}<extra></extra>",
         )
     lo = min(int(line.offsets[0]) for line in lines if line.offsets.size)
     hi = max(int(line.offsets[-1]) for line in lines if line.offsets.size)
     figure.update_layout(
         height=226,
         margin=dict(l=64, r=14, t=10, b=48),
-        showlegend=False,
-        hovermode="closest",
+        showlegend=lines[0].is_mean,
+        legend=dict(orientation="h", y=1.05, yanchor="bottom"),
+        hovermode="x unified",
         dragmode=False,
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
     )
     figure.update_xaxes(
         title=dict(text="Steps from saved picks", font=dict(size=12), standoff=10),
@@ -183,6 +197,11 @@ def _project(vectors, metric, scale):
 
 
 def _embedding_map(items, selected, model, metric, name):
+    colors = {}
+    counts = defaultdict(int)
+    for label, item in items:
+        colors[label, item.location] = charts.pick_color(label, counts[label])
+        counts[label] += 1
     anchor = items[selected][1]
     reference = model.windows.get(anchor.location)
     if reference is None:
@@ -208,6 +227,7 @@ def _embedding_map(items, selected, model, metric, name):
         [w.activations[-w.first_offset] for w in (rows[i][3] for i in order)], metric, model.scale
     )
     xy = xy[np.argsort(order)]
+    dark = st.context.theme.type == "dark"
     fig = go.Figure()
     for i in reversed(range(len(rows))):
         score, group, pick, _ = rows[i]
@@ -218,8 +238,13 @@ def _embedding_map(items, selected, model, metric, name):
             mode="markers+text",
             marker=dict(
                 size=28 if not i else 23,
-                color="#172d43" if not i else GROUP_COLORS[0],
-                line=dict(color="white", width=1.5),
+                color=colors[group, pick.location],
+                line=dict(
+                    color=("#fafafa" if dark else "#172d43")
+                    if not i
+                    else ("#0e1117" if dark else "#ffffff"),
+                    width=3 if not i else 1.5,
+                ),
             ),
             text=["●" if not i else str(i)],
             textfont=dict(color="white"),
@@ -230,14 +255,15 @@ def _embedding_map(items, selected, model, metric, name):
         height=280,
         margin=dict(t=14, b=42, l=55, r=20),
         showlegend=False,
-        plot_bgcolor="#f7f9fc",
         dragmode=False,
         xaxis=dict(title=f"PC 1 · {shares[0]:.0%}", showticklabels=False),
         yaxis=dict(title=f"PC 2 · {shares[1]:.0%}", showticklabels=False, scaleanchor="x"),
     )
-    st.plotly_chart(fig, config={"displayModeBar": False}, theme=None, key=f"map_{name}")
+    st.plotly_chart(
+        ui.themed_plot(fig), config={"displayModeBar": False}, theme=None, key=f"map_{name}"
+    )
     lines = "".join(
-        f'<div style="display:flex;gap:12px;padding:5px 0;border-bottom:1px solid #e6edf3">'
+        f'<div style="display:flex;gap:12px;padding:5px 0;border-bottom:1px solid var(--rule)">'
         f"<b>{i}</b><span>{escape(pick.title)} · {escape(group)}</span>"
         f'<strong style="margin-left:auto;font-variant-numeric:tabular-nums">{score:.4f}</strong></div>'
         for i, (score, group, pick, _) in enumerate(matches, 1)
@@ -248,34 +274,30 @@ def _embedding_map(items, selected, model, metric, name):
 
 
 def _element_differences(cases, anchor, model):
-    """Signed differences at the saved step, averaging distinct stacks within each case."""
+    """Signed differences for each pick at the saved step."""
     reference = model.windows.get(anchor.location)
     if reference is None:
         return {}
     center = reference.activations[-reference.first_offset]
     result = {}
     for group, picks in cases.items():
-        vectors = {}
-        for pick in picks:
+        for index, pick in enumerate(picks):
             window = model.windows.get(pick.location)
             if window is not None and pick.location != anchor.location:
                 vector = window.activations[-window.first_offset]
-                if np.isfinite(vector).all():
-                    vectors[pick.location] = vector
-        if vectors and np.isfinite(center).all():
-            mean = np.mean(list(vectors.values()), axis=0, dtype=float)
-            result[group] = (len(vectors), center, mean, mean - center)
+                if np.isfinite(vector).all() and np.isfinite(center).all():
+                    result[group, index] = (center, vector, vector.astype(float) - center)
     return result
 
 
 def _embedding_heatmaps(cases, models, anchor):
     maps = {name: _element_differences(cases, anchor, model) for name, model in models.items()}
     limits = {
-        name: max((np.abs(row[3]).max() for row in groups.values()), default=0)
+        name: max((np.abs(row[2]).max() for row in groups.values()), default=0)
         for name, groups in maps.items()
     }
     st.caption(
-        "Each cell shows the group mean minus the reference at one vector element. "
+        "Each cell shows one pick minus the reference at one vector element. "
         "Blue means lower, orange higher, and white equal. "
         "Only saved steps count, excluding the reference. Values use raw layer activations, independent of the metric."
     )
@@ -288,13 +310,10 @@ def _embedding_heatmaps(cases, models, anchor):
         limit = max(limits.values()) if shared else limits[name]
         with col:
             st.markdown(f"**{name.capitalize()}**")
-            for group in cases:
-                if not cases[group]:
-                    continue
-                if group not in groups:
-                    st.caption(f"{group.capitalize()} · No valid comparison stacks")
-                    continue
-                count, center, mean, delta = groups[group]
+            if not groups:
+                st.caption("No valid comparison stacks.")
+            for (group, index), (center, vector, delta) in groups.items():
+                pick = cases[group][index]
                 width = min(len(delta), int(2 ** np.ceil(np.log2(np.sqrt(len(delta) * 2)))))
                 height = (len(delta) + width - 1) // width
 
@@ -305,21 +324,21 @@ def _embedding_heatmaps(cases, models, anchor):
                         constant_values=np.nan,
                     ).reshape(height, width)
 
-                st.markdown(
-                    f"**{group.capitalize()}** · {count} {'pick' if count == 1 else 'picks'} · {len(delta)} elements"
+                st.html(
+                    f'<strong style="color:{charts.pick_color(group,index)}">{escape(group.capitalize())} {index+1} / {escape(pick.title)}</strong> ({len(delta)} elements)'
                 )
                 fig = go.Figure(
                     go.Heatmap(
                         z=grid(delta),
                         customdata=np.stack(
-                            [grid(np.arange(len(delta))), grid(center), grid(mean)], axis=-1
+                            [grid(np.arange(len(delta))), grid(center), grid(vector)], axis=-1
                         ),
                         colorscale=[[0, "#096ac6"], [0.5, "#f8fafc"], [1, "#c65c19"]],
                         zmin=-limit if limit else -1,
                         zmax=limit or 1,
                         showscale=bool(limit),
                         colorbar=dict(
-                            title="Mean − reference",
+                            title="Pick − reference",
                             orientation="h",
                             thickness=9,
                             y=-0.3,
@@ -328,7 +347,7 @@ def _embedding_heatmaps(cases, models, anchor):
                         hoverongaps=False,
                         xgap=1,
                         ygap=1,
-                        hovertemplate="Element %{customdata[0]:.0f}<br>Reference %{customdata[1]:.5g}<br>Group mean %{customdata[2]:.5g}<br>Difference %{z:+.5g}<extra></extra>",
+                        hovertemplate="Element %{customdata[0]:.0f}<br>Reference %{customdata[1]:.5g}<br>Pick %{customdata[2]:.5g}<br>Difference %{z:+.5g}<extra></extra>",
                     )
                 )
                 fig.update_layout(
@@ -344,34 +363,25 @@ def _embedding_heatmaps(cases, models, anchor):
                     ),
                 )
                 st.plotly_chart(
-                    fig,
+                    ui.themed_plot(fig),
                     theme=None,
-                    key=f"elements_{name}_{group}",
+                    key=f"elements_{name}_{group}_{index}",
                     config={"displayModeBar": False},
                 )
 
 
-def _embedding_explorer(cases, models, metric):
-    items = [(group, pick) for group, picks in cases.items() for pick in picks]
+def _embedding_explorer(cases, models, metric, items, selected):
     if len(items) < 2 or not any(model.windows for model in models.values()):
         return
     with st.expander("Pick embeddings", expanded=True):
-        labels = [f"{pick.title} · {group} · {pick.episode} / {pick.step}" for group, pick in items]
-        picker, toggle = st.columns([3, 1])
-        selected = picker.selectbox(
-            "Reference pick",
-            range(len(items)),
-            format_func=labels.__getitem__,
-            key="embedding_pick",
-        )
-        view = toggle.segmented_control(
+        view = st.segmented_control(
             "Plot", ["PCs", "Heatmaps"], default="PCs", key="embedding_view"
         )
         if view == "Heatmaps":
             _embedding_heatmaps(cases, models, items[selected][1])
             return
         st.caption(
-            "The dark dot is your pick. Numbers rank saved stacks by their full-vector score at offset 0, "
+            "The outlined dot is your pick. Numbers rank saved stacks by their full-vector score at offset 0, "
             + ("highest dot product first. " if metric == "dot_product" else "closest first. ")
             + "Each map uses its own two principal components (PCs). Percentages show the variation each axis captures. Nearby dots can overlap or appear closer than their scores suggest."
         )
@@ -381,134 +391,65 @@ def _embedding_explorer(cases, models, metric):
                 _embedding_map(items, selected, model, metric, name)
 
 
-def _means_table(groups, models: dict[str, ModelScores], metric: str) -> None:
-    scores = [
-        _group_scores(name, comparisons, model.windows, metric, model.scale)
-        for name, comparisons in groups
-        for model in models.values()
-    ]
-    offsets = sorted({0, *(int(t) for line in scores for t in line.offsets)})
-    headers = "".join(f'<th colspan="{len(models)}">{escape(name)}</th>' for name, _ in groups)
-    labels = "".join(f"<th>{escape(model.capitalize())}</th>" for _ in groups for model in models)
-    rows = []
-    for offset in offsets:
-        cells = []
-        for line in scores:
-            pos = int(offset - line.offsets[0]) if line.offsets.size else -1
-            if 0 <= pos < len(line.counts) and line.counts[pos]:
-                count = line.counts[pos]
-                cells.append(
-                    f'<td>{line.means[pos]:.4f} <small>{count} {"pair" if count == 1 else "pairs"}</small></td>'
-                )
-            else:
-                cells.append("<td>&mdash;</td>")
-        label = f"{offset:+d}" if offset else "0 (saved)"
-        rows.append(
-            f'<tr class="{"saved" if offset == 0 else ""}"><th>{label}</th>{"".join(cells)}</tr>'
-        )
-    st.html(
-        f'<div class="group-scores"><table><thead><tr><th rowspan="2">Offset</th>{headers}</tr>'
-        f'<tr>{labels}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
+def _reference_charts(anchor, cases, models, metric, show_means):
+    rows = {
+        name: _set_scores(anchor, cases, model, metric)
+        if show_means
+        else _pick_scores(anchor, tuple(cases), cases, model, metric)
+        for name, model in models.items()
+    }
+    finite = [line.scores[np.isfinite(line.scores)] for lines in rows.values() for line in lines]
+    if not finite:
+        st.info("No comparable stacks for this reference. Choose another pick or save more picks.")
+        return
+    lo = min(float(v.min()) for v in finite)
+    hi = max(float(v.max()) for v in finite)
+    pad = max(0.015, (hi - lo) * 0.12)
+    limits = [lo - pad, hi + pad]
+    if metric in charts.DISTANCE_METRICS:
+        limits[0] = max(0, limits[0])
+    elif metric != "dot_product":
+        limits = [max(-1, limits[0]), min(1, limits[1])]
+    st.subheader(f"Scores against {anchor.title}")
+    st.caption(
+        "Each line averages the reference's scores against the other available picks in one set."
+        if show_means
+        else "Each line compares the reference with one other pick. Larger points mark the saved steps."
     )
-
-
-def _comparison_group(
-    pair: tuple[str, str],
-    cases: dict[str, list[FramePick]],
-    models: dict[str, ModelScores],
-    metric: str,
-    index: int,
-) -> None:
-    left, right = pair
-    with st.container(key=f"comparison_group_{index}"):
-        st.html(
-            f'<h2 class="comparison-title">{escape(left.capitalize())} vs. {escape(right.capitalize())}</h2>'
+    names = list(dict.fromkeys(line.name for lines in rows.values() for line in lines))
+    focus, isolate = ui.line_focus(names, f"reference_{anchor.episode}_{anchor.step}_{show_means}")
+    for col, (name, lines) in zip(st.columns(len(rows)), rows.items(), strict=True):
+        with col:
+            st.markdown(f"**{name.capitalize()}**")
+            if not lines or (focus and isolate and not any(line.name == focus for line in lines)):
+                st.caption("No comparable scores for this selection.")
+                continue
+            fig = _chart(lines, metric, limits)
+            fig.update_layout(height=400, showlegend=True)
+            ui.emphasize_line(fig, escape(focus) if focus else None, isolate)
+            st.plotly_chart(
+                ui.themed_plot(fig), theme=None, width="stretch", key=f"reference_chart_{name}"
+            )
+    with st.expander("Scores by offset"):
+        offsets = sorted(
+            {int(t) for lines in rows.values() for line in lines for t in line.offsets}
         )
-        missing = [label for label in pair if not cases[label]]
-        if missing:
-            st.caption(f"Save picks for {', '.join(missing)} to see this comparison.")
-            return
-        groups = [
-            (f"Within {left}", list(combinations(cases[left], 2))),
-            ("Between groups", [(a, b) for a in cases[left] for b in cases[right]]),
-            (f"Within {right}", list(combinations(cases[right], 2))),
-        ]
-        st.caption(
-            "Each cell averages the available pairs at one offset. Within a group, each distinct pair counts once. Between groups, each pick is paired with every pick in the other group."
-        )
-        _means_table(groups, models, metric)
-        rows = {
-            label: [
-                {
-                    name: [
-                        _group_scores(
-                            group.capitalize(),
-                            [(pick, other) for other in cases[group]],
-                            model.windows,
-                            metric,
-                            model.scale,
-                        )
-                        for group in pair
-                    ]
-                    for name, model in models.items()
-                }
-                for pick in cases[label]
-            ]
-            for label in pair
-        }
-        finite = [
-            line.means[np.isfinite(line.means)]
-            for row in rows.values()
-            for panel in row
-            for lines in panel.values()
+        records = [
+            {
+                "Reference": anchor.title,
+                "Comparison": line.name,
+                "Model": name.capitalize(),
+                **{str(t): float(v) for t, v in zip(line.offsets, line.scores, strict=True)},
+            }
+            for name, lines in rows.items()
             for line in lines
-            if line.offsets.size
         ]
-        if not finite:
-            st.info("No comparable model stacks are available for these picks.")
-            return
-        lo = min(float(v.min()) for v in finite)
-        hi = max(float(v.max()) for v in finite)
-        pad = max(0.015, (hi - lo) * 0.12)
-        limits = [lo - pad, hi + pad]
-        if metric in charts.DISTANCE_METRICS:
-            limits[0] = max(0, limits[0])
-        elif metric != "dot_product":
-            limits = [max(-1, limits[0]), min(1, limits[1])]
-        legend = "".join(
-            f'<span><i style="--trace:{GROUP_COLORS[i]}"></i>{escape(label.capitalize())} mean</span>'
-            for i, label in enumerate(pair)
+        st.dataframe(
+            records,
+            column_order=["Reference", "Comparison", "Model", *map(str, offsets)],
+            hide_index=True,
+            width="stretch",
         )
-        st.caption(
-            "Each chart follows one pick. Lines average its scores against the indicated group, excluding itself. Hover for individual scores."
-        )
-        for side, label in enumerate(pair):
-            with st.container(key=f"comparison_row_{index}_{side}"):
-                st.html(
-                    f'<h3 class="comparison-case">{escape(label.capitalize())} picks</h3><div class="comparison-legend">{legend}</div>'
-                )
-                width = min(3, max(len(cases[group]) for group in pair))
-                for start in range(0, len(cases[label]), width):
-                    columns = st.columns(width, gap="small")
-                    for i, pick in enumerate(cases[label][start : start + width], start):
-                        with (
-                            columns[i - start],
-                            st.container(key=f"comparison_panel_{index}_{side}_{i}"),
-                        ):
-                            st.html(
-                                f"<h4>{escape(pick.title)}</h4><p>Recorded in {escape(pick.episode)} at step {pick.step}</p>"
-                            )
-                            for name, lines in rows[label][i].items():
-                                st.html(f"<strong>{escape(name.capitalize())}</strong>")
-                                if any(line.offsets.size for line in lines):
-                                    st.plotly_chart(
-                                        _chart(lines, metric, limits),
-                                        width="stretch",
-                                        config={"displayModeBar": False},
-                                        key=f"comparison_chart_{index}_{side}_{i}_{name}",
-                                    )
-                                else:
-                                    st.caption("No comparable model stacks at this step.")
 
 
 def render(data: DashboardData) -> None:
@@ -592,15 +533,7 @@ def render(data: DashboardData) -> None:
                 index=layers.index(defaults.layer) if defaults.layer in layers else 0,
                 key="comparison_layer",
             )
-            metrics = [
-                "cosine",
-                "dot_product",
-                "correlation",
-                "spearman",
-                "mean_absolute_difference",
-            ]
-            if data.study.activations_dir and "normalized_euclidean" in data.study.metrics:
-                metrics.append("normalized_euclidean")
+            metrics = comparison_metrics(data)
             metric = metric_col.selectbox(
                 "Metric",
                 metrics,
@@ -621,7 +554,11 @@ def render(data: DashboardData) -> None:
                 )
             )
 
-        picks = [pick for group in cases.values() for pick in group]
+        items = [(group, pick) for group, picks in cases.items() for pick in picks]
+        reference_index = ui.reference_picker(items, dataset, "embedding_pick")
+        anchor = items[reference_index][1]
+        show_means = ui.set_means_control()
+        picks = [pick for _, pick in items]
         recordings = _recordings(directory, picks)
         models = {}
         for checkpoint in checkpoints:
@@ -647,25 +584,8 @@ def render(data: DashboardData) -> None:
                     recordings,
                     radius,
                 )
-                if metric == "normalized_euclidean" and windows and data.study.activations_dir:
-                    published = select_rows(
-                        data.summaries,
-                        run_id=run_id,
-                        checkpoint=checkpoint,
-                        layer=layer,
-                        metric=metric,
-                    )
-                    all_clips = (
-                        published["preprocessing"].str.contains("fit_on_all_clips", na=False).any()
-                    )
-                    scale = distance_standardizer(
-                        data.study.activations_dir,
-                        data.study.metrics_manifest_sha256,
-                        run_id,
-                        checkpoint,
-                        layer,
-                        train_only=not all_clips,
-                    )
+                if windows:
+                    scale = comparison_scale(data, run_id, checkpoint, layer, metric)
             models[checkpoint] = ModelScores(windows, scale)
         most_similar = 0 if metric in charts.DISTANCE_METRICS else 1
         guidance = (
@@ -677,7 +597,6 @@ def render(data: DashboardData) -> None:
             f"**{guidance}** Offset 0 uses the saved stacks. "
             "At +1 both recordings advance one step. Each checkpoint scores the same inputs independently."
         )
-        _embedding_explorer(cases, models, metric)
         if any(
             window.first_offset > -radius or window.first_offset + len(window.activations) <= radius
             for model in models.values()
@@ -686,5 +605,5 @@ def render(data: DashboardData) -> None:
             st.caption(
                 "Pair counts change at episode boundaries. A pick at step 0 contributes only at offsets 0 and later."
             )
-        for i, pair in enumerate(pairs):
-            _comparison_group(pair, cases, models, metric, i)
+        _reference_charts(anchor, cases, models, metric, show_means)
+        _embedding_explorer(cases, models, metric, items, reference_index)

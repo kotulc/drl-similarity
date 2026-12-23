@@ -253,7 +253,19 @@ def _inspector(
                 for label in labels
             }
             chart = charts.episode_events(
-                info["rewards"], info["lives"], picks, step, ui.chart_options(data)
+                info["rewards"],
+                info["lives"],
+                picks,
+                step,
+                ui.chart_options(data),
+                pick_colors={
+                    label: [
+                        charts.pick_color(label, i)
+                        for i, p in enumerate(selection.picks(label))
+                        if p.episode == name
+                    ]
+                    for label in labels
+                },
             )
             key = f"timeline_{name}"
             st.plotly_chart(

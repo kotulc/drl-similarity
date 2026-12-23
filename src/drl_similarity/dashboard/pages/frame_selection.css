@@ -79,15 +79,7 @@
   .st-key-workspace_tabs [data-testid="stPageLink-NavLink"] { padding-inline: .45rem; }
   .st-key-workspace_tabs [data-testid="stPageLink-NavLink"] p { font-size: .8rem; }
   .st-key-reading_guide table :is(th, td) { padding: .35rem; font-size: .85rem; }
-  .st-key-reading_guide table tr { display: flex; flex-wrap: wrap; align-items: baseline; }
-  .st-key-reading_guide table tr > * { border: none; }
-  .st-key-reading_guide table tr > :first-child { font-weight: 600; }
-  .st-key-reading_guide table tr > :last-child { flex-basis: 100%; border-bottom: 1px solid var(--rule); }
-  .st-key-reading_guide table thead { position: absolute; clip-path: inset(50%); }
-  .st-key-reading_guide table tbody td:nth-child(2)::before { content: "Score guide · "; }
-  .st-key-reading_guide details table tbody td:nth-child(2)::before { content: ""; }
-  .st-key-reading_guide details table tbody td:nth-child(2):nth-last-child(2)::after { content: " pairs"; }
-  .st-key-reading_guide details table tbody td:nth-child(3):nth-last-child(2)::before { content: "Pooling · "; }
+  .st-key-reading_guide [data-testid="stMarkdownContainer"]:has(table) { overflow-x: auto; }
   .viewer { height:270px; } .st-key-collection { padding:1rem; }
   .st-key-frame_workspace [data-testid="stHorizontalBlock"]:has(.st-key-inspector) { flex-direction:column; }
   .st-key-frame_workspace [data-testid="stColumn"]:has(:is(.st-key-inspector,.st-key-collection)) { width:100%; flex:1 1 100%; }
