@@ -244,8 +244,12 @@ def render(data: DashboardData) -> None:
         if len(indices) < 2:
             st.info("Save at least two picks in Frame selection to compare them.")
             return
-        means = group_scores(ep, indices) if ui.set_means_control() else {}
-        a, b = st.columns([2, 1])
+        with st.container(border=True):
+            st.markdown("**Display options**")
+            a, toggle, only, b = st.columns([3, 2, 2, 1], vertical_alignment="center")
+            with toggle:
+                means = group_scores(ep, indices) if ui.set_means_control() else {}
+            isolate = only.checkbox("Only show highlighted line", help="The lead still compares all selected scores.")
         if means:
             names = [f"{label.capitalize()} mean" for label in means]
             colors = [COLORS.get(label, "#7851a9") for label in means]
@@ -316,10 +320,6 @@ def render(data: DashboardData) -> None:
                     col=1,
                 )
             if others:
-                isolate = st.checkbox(
-                    "Only show highlighted line",
-                    help="The lead still compares all selected scores.",
-                )
                 if isolate:
                     fig.update_traces(
                         visible=False,

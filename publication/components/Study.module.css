@@ -358,19 +358,20 @@ article > main:has(> .shell) {
 
 .inspector {
   display: grid;
-  grid-template-columns: 128px minmax(0, 1fr);
+  grid-template-columns: 176px minmax(0, 1fr);
   align-items: start;
-  gap: 18px;
+  gap: clamp(32px, 5vw, 64px);
 }
 .frame {
-  width: 128px;
-  height: 168px;
+  width: 176px;
+  height: 231px;
+  image-rendering: pixelated;
   background-size: 1000% 1000%;
   background-repeat: no-repeat;
   background-color: var(--surface);
   border-radius: 5px;
 }
-@media (max-width: 540px) {
+@media (max-width: 640px) {
   .inspector {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
@@ -378,4 +379,20 @@ article > main:has(> .shell) {
   .frame {
     justify-self: center;
   }
+}
+
+.displayOptions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+}
+.displayOptions label:first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.displayOptions select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
 }

@@ -160,7 +160,6 @@ def export():
     picks = [pick for _, pick in items]
     OUT.mkdir(parents=True, exist_ok=True)
     guide = StaticGuide()
-    (OUT / "introduction.html").write_text(guide.md.render(introduction.INTRO), encoding="utf8")
     with patch.object(appendix, "st", guide), patch.object(appendix.ui, "workspace_heading"):
         appendix.render(data)
     (OUT / "guide.html").write_text("".join(guide.parts), encoding="utf8")
@@ -248,6 +247,11 @@ def export():
             export_episodes(directory, manifest, data, run_id, inputs, name, layer, picks)
             print(name, layer, flush=True)
     write("study.json", manifest)
+    premise, tour = introduction.INTRO.split("## Explore the study")
+    (OUT / "introduction.html").write_text(
+        guide.md.render(premise) + introduction.example(OUT) + guide.md.render("## Explore the study" + tour),
+        encoding="utf8",
+    )
 
 
 if __name__ == "__main__":

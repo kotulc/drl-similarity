@@ -26,11 +26,16 @@ def render(data: DashboardData) -> None:
         if ep is None:
             return
         fig = timeline(ep, [0.14, 0.43, 0.43])
-        show_means = ui.set_means_control()
         values = {}
         selected = []
         labels = list(dict.fromkeys(ep.labels))
-        for col, label in zip(st.columns(len(labels)), labels, strict=True):
+        references = st.container()
+        with st.container(border=True):
+            st.markdown("**Display options**")
+            highlight, toggle, only = st.columns([3, 2, 2], vertical_alignment="center")
+            with toggle:
+                show_means = ui.set_means_control()
+        for col, label in zip(references.columns(len(labels)), labels, strict=True):
             indices = [i for i, case in enumerate(ep.labels) if case == label]
             panel = col.container(border=True, key=f"contrast_{label}_list")
             panel.markdown(f"**{label.capitalize()} references**")
@@ -82,15 +87,57 @@ def render(data: DashboardData) -> None:
                     row=2,
                     col=1,
                 )
-        focus, isolate = ui.line_focus(
-            [t.name for t in fig.data if t.mode == "lines+markers"], "episode_similarity"
+        focus = highlight.selectbox(
+            "Highlighted set" if show_means else "Highlighted pick",
+            [t.name for t in fig.data if t.mode == "lines+markers"],
+            index=None, placeholder="All lines",
         )
+        isolate = only.checkbox("Only show highlighted line", disabled=focus is None)
         ui.emphasize_line(fig, focus, isolate, timeline=True)
         fig.update_yaxes(title=ep.metric_label, row=2, col=1)
-        if not {"baseline", "danger"}.issubset(values):
-            st.caption("The difference requires a comparison pick in both baseline and danger.")
-            fig.update_yaxes(visible=False, row=3, col=1)
-            fig.update_yaxes(domain=[0.08, 0.8], row=2, col=1)
+        with st.expander("Episode timeline", expanded=True):
+            if not {"baseline", "danger"}.issubset(values):
+                st.caption("The difference requires a comparison pick in both baseline and danger.")
+                fig.update_yaxes(visible=False, row=3, col=1)
+                fig.update_yaxes(domain=[0.08, 0.8], row=2, col=1)
+            else:
+                gap = values["danger"] - values["baseline"]
+                if ep.metric in DISTANCE_METRICS:
+                    gap = -gap
+                for label, clip in [("danger", np.maximum), ("baseline", np.minimum)]:
+                    fig.add_trace(
+                        go.Scatter(
+                            x=ep.steps,
+                            y=clip(gap, 0),
+                            mode="lines",
+                            fill="tozeroy",
+                            line=dict(color=COLORS[label], width=0),
+                            showlegend=False,
+                            hoverinfo="skip",
+                        ),
+                        row=3,
+                        col=1,
+                    )
+                fig.add_trace(
+                    go.Scatter(
+                        x=ep.steps,
+                        y=gap,
+                        name="Danger advantage",
+                        mode="lines" if len(gap) > 1 else "markers",
+                        line=dict(color="#717982", width=1),
+                    ),
+                    row=3,
+                    col=1,
+                )
+                fig.update_yaxes(title="Difference", zeroline=True, zerolinewidth=2, row=3, col=1)
+                st.caption(
+                    "Above zero favors danger (orange). Below zero favors baseline (blue). "
+                    + (
+                        "The difference compares set means."
+                        if show_means
+                        else "The difference compares the best available score in each set."
+                    )
+                )
             step = inspect_step(ep, selected, fig, values if show_means else None)
         with st.expander("Embedding magnitude", expanded=True):
             st.caption("Episode L2 length at each step. Dashed lines show fixed reference lengths.")
@@ -116,42 +163,3 @@ def render(data: DashboardData) -> None:
                 hovermode="x unified", height=340,
             )
             st.plotly_chart(ui.themed_plot(chart), width="stretch", theme=None)
-            return
-        gap = values["danger"] - values["baseline"]
-        if ep.metric in DISTANCE_METRICS:
-            gap = -gap
-        for label, clip in [("danger", np.maximum), ("baseline", np.minimum)]:
-            fig.add_trace(
-                go.Scatter(
-                    x=ep.steps,
-                    y=clip(gap, 0),
-                    mode="lines",
-                    fill="tozeroy",
-                    line=dict(color=COLORS[label], width=0),
-                    showlegend=False,
-                    hoverinfo="skip",
-                ),
-                row=3,
-                col=1,
-            )
-        fig.add_trace(
-            go.Scatter(
-                x=ep.steps,
-                y=gap,
-                name="Danger advantage",
-                mode="lines" if len(gap) > 1 else "markers",
-                line=dict(color="#717982", width=1),
-            ),
-            row=3,
-            col=1,
-        )
-        fig.update_yaxes(title="Difference", zeroline=True, zerolinewidth=2, row=3, col=1)
-        st.caption(
-            "Above zero favors danger (orange). Below zero favors baseline (blue). "
-            + (
-                "The difference compares set means."
-                if show_means
-                else "The difference compares the best available score in each set."
-            )
-        )
-        inspect_step(ep, selected, fig, values if show_means else None)

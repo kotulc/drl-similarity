@@ -212,7 +212,7 @@ select a 450-step recording and check a pick saved at step 305 in another
 recording, all 450 comparisons use the same embedding from step 305.
 The timeline always spans the full recording. If a pick belongs
 to the selected recording, its line includes the comparison with itself.
-Use **Focus line** and **Only show focused line** to follow one reference.
+Use **Display options** to highlight or isolate one reference.
 
 At each step, the lower plot compares the best available score from each set
 or the two set means when Mean similarity is on.

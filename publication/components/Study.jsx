@@ -700,17 +700,6 @@ function Episodes({ study, clusters, means, setMeans }) {
         />
         <Select name="Metric" values={study.metrics} value={metric} set={score} />
       </div>
-      <div className={styles.row}>
-        <Mean {...{ means, setMeans }} />
-        {clusters && (
-          <Select
-            name="Clusters"
-            values={Object.fromEntries(sequence(9).map((i) => [i + 2, i + 2]))}
-            value={k}
-            set={(v) => count(+v)}
-          />
-        )}
-      </div>
       {!clusters && (
         <div className={styles.models}>
           {groups.map((g) => (
@@ -736,7 +725,7 @@ function Episodes({ study, clusters, means, setMeans }) {
       {data ? (
         <EpisodeCharts
           key={episode}
-          {...{ study, episode, metric, data, means, clusters, k, enabled }}
+          {...{ study, episode, metric, data, means, setMeans, clusters, k, count, enabled }}
         />
       ) : (
         <p>
@@ -761,7 +750,7 @@ function Mean({ means, setMeans }) {
     </label>
   )
 }
-function EpisodeCharts({ study, episode, metric, data, means, clusters, k, enabled }) {
+function EpisodeCharts({ study, episode, metric, data, means, setMeans, clusters, k, count, enabled }) {
   const { rewards, lives } = study.episodes[episode],
     last = rewards.length - 1
   const [step, jump] = useState(0)
@@ -922,30 +911,42 @@ function EpisodeCharts({ study, episode, metric, data, means, clusters, k, enabl
   )
   return (
     <>
-      {clusters ? (
-        <div className={styles.row}>
+      <fieldset className={styles.set}>
+        <legend>Display options</legend>
+        <div className={styles.displayOptions}>
           <Select
             name={means ? 'Highlighted set' : 'Highlighted pick'}
-            values={Object.fromEntries(lines.map((l) => [l.name, l.name]))}
+            values={{
+              ...(!clusters ? { '': 'All lines' } : {}),
+              ...Object.fromEntries(lines.map((l) => [l.name, l.name])),
+            }}
             value={focus}
             set={set}
           />
+          <Mean {...{ means, setMeans }} />
           <label>
-            <input type="checkbox" checked={only} onChange={(e) => toggle(e.target.checked)} /> Only show
-            highlighted line
+            <input
+              type="checkbox"
+              disabled={!focus}
+              checked={!!focus && only}
+              onChange={(e) => toggle(e.target.checked)}
+            />{' '}
+            Only show highlighted line
           </label>
+          {clusters && (
+            <Select
+              name="Clusters"
+              values={Object.fromEntries(sequence(9).map((i) => [i + 2, i + 2]))}
+              value={k}
+              set={(v) => count(+v)}
+            />
+          )}
         </div>
-      ) : (
-        <Focus {...{ lines, focus, set, only, toggle }} />
-      )}
-      {clusters ? (
-        <details open>
-          <summary>Episode timeline</summary>
-          {timeline}
-        </details>
-      ) : (
-        timeline
-      )}
+      </fieldset>
+      <details open>
+        <summary>Episode timeline</summary>
+        {timeline}
+      </details>
       <Slider
         name={clusters ? 'Episode step' : 'Inspect step'}
         min={0}

@@ -7,7 +7,50 @@ of a deep reinforcement learning agent. Each layer turns a stack into a list
 of numbers called an <strong>embedding</strong>. Holding the input fixed lets us compare how
 each checkpoint organizes the same situations. The baseline and danger labels
 describe examples we picked by hand. They are not predictions made by the agent.</p>
-<h2>Explore the study</h2>
+
+    <h3>Why can two traffic scenes score differently?</h3>
+    <p>Each picture shows the last frame of a saved stack. The bars show the lengths
+    of their 512-element embeddings at the Strong checkpoint.</p>
+    <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:16px;margin:20px 0">
+
+        <div style="flex:1 1 150px;max-width:280px;text-align:center;border:1px solid #8795a655;
+                    border-top:4px solid #4199df;border-radius:12px;padding:14px">
+          <strong>Baseline 2</strong>
+          <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAADSCAIAAABCR1ywAAAGAElEQVR4nO2dMWscRxiGR+YK/4ALdiH8CxJIlUJwhqg0VnNFwCRVikBUGHVmVaRQoYs74UIGF64UBCmusUlpgxeuMC4M8i+IU1ywfoDLwF20rLw3ulvdzu7M+z1PYXZX6/V8+8zMjubbHTsH0my49MmPBl8cGezlHZUFwpMfDarKzXKj6wJAWBS66GovTRetDF10GbpocRS6aEbRAACQIhvD377pugwQEEbRZkfRm7/XutDw5z9qnT9+/iPXb+H6PV8XPX5e6/oQKXTR4iBYHASLg2BxECwOgsVBsDgIFgfB4iDYajap7lwodItvLpoWLA6CxUGwOAgWpzc+OFv8k822iwKtjqJvffrb/7eypy9cPPy645wbhfwXsvjj/ferOwtP7jkrZIWk8BUiIuwIHs28msMr+OmLzEZNz7RbtsIzuEwYSVn88So/g/1SM8nWWSuWqwWnfoNGNZ+7qce7AJINIpBsMAqCxUGwOAgWh2SDON6vC+++fXyx+Wjvw5KrHH3tnKtxvhLbP2yVd1/9OWn2/Ba66MczfyvaXX6+EtuXbS08ss75rT2Dvc4qdpecr8S2x01TxxuBQZY4CBZnRcHecdPs+KPVz1filWd81NTx1gQvsVVxbMKuz83Vtuqevz4kG0Qg2WAUBIuDYHEQLA7JBnG6XMow/feesmjftkzorcrQL8Jlei/apSU49BcJI+0vHuIX7IOWHb3g2R3MrnsTV2l52RqSRFp2T/qLhJFHkkjrTLeLDv1FwsjOFw8kG0Qg2WAUBIuDYHEQLA7JBqvJhluf5hMRq1L/94csquurEqKLzor5qdWOx3Z9KUJMdPja2SiR60sRbpBFO9YSXM4czBhdNKnMczyu66vSWBd9MQia3+vyLS40rNWLhr6+Ko0/g8u3uHzTq8fjvL4aJBtEINlgFASLg2BxECwOyQaro+i7b/+x9jV3JNRdk2p+/pvvNq/XRZtYLyce6q5J5VnlqNF1sqAp6q5JtdQugyx9ECxOA6vsQFPUXZPKc349wdhtlbprUi11TLJBBJINRvHmg6fv3rRbEliL3ePFx2nB4mz4fjCd3mu3JLAWu8cf6734DhrQRYuDYHEQLA6CxUGwOAgWB8FWpypv3/6r3ZLAWvjmM2jB4iBYHASLg2Cr2STQGGR5s0nPHr5eeLzf77vEOT8/n2/0+/1i20fq8ca5nHAozi/rXGpXAJ7B4iBYHASLg2BxbAnuzyjvOnW8o2jh4PuWHNtqwQZBsDgIFgfB4pBssJps8K6f1SKTB///rwtbpzvVXT0mAeLdiFkwNNCCXcQUVbiKZCOeBIg3jUHW1umOpNEW4o26Ba9StSWZNBdv1IJNtVoXJt6oBTOKdqXd68EoWgS+bDAKgsVBsDgIFodkgwgdJBuKK48Pzsrba1422vIMI4s3bBddrjcxrLU2DFye2OJt7xk8Pjgr1+LOgx8HLk9s8QYX/EWEnXdZw8DliS3eNlpwebfzGj0OXJ7Y4g0+Fx1bjR7SghuhHFjnQbrw5Ykt3gKSDSKQbDAKgsVBsDgIFodkgwhtJBtOHrz3/ein02+dHCcpxNtkF12NKp44Q5BEvDeC1ugr6rgAJynE2/wgq1yLI6zR1uJtXnC5FkdYo63FyzNYPF6eweLxNpkujLD+BiWJeJnJEgfB4iBYHASLQ7JBhJSWUcqPBvONwV5e3dUjDxkv72SJkMwySkX9rSLZgvPA8UY9yBrs5ZJS24w3uha8Yu2WJA8Qb3SCTTVZFz7e6AQzis4ZRUMVvmwwincmazq9125JYC12jz/Wm8mS5PDl5/37NxduqGKxiz58+bn4Ux5bgvfv3yx7lW++5gS7meOF26rE+HtwOA4vd8vzXW3NFlvw/sxosaGNOcFzLKi1KHi/4lXetC3BBunVnRmBtKAFW52LNjWFKYw3XXg1zx6+ds798uT7AEXSZxwgFUu60CgIFgfB4lzzGQypQAsWB8HiIFgcBIuDYHEQLA6CxUGwOAgWB8HiIFgcBIuDYHEQLA6CxUGwOAgWB8HiIFgcBIuDYHEQ7LT5D7ynW0gDJs+vAAAAAElFTkSuQmCC" alt="Saved Frogger frame for Baseline 2"
+            width="128" height="168" style="display:block;margin:12px auto;width:128px;max-width:100%"/>
+          <div>Length 8.19</div>
+          <div style="background:#8795a633;border-radius:5px;margin:6px auto 12px;max-width:150px">
+            <div style="height:8px;width:68.25%;border-radius:5px;background:#4199df"></div>
+          </div>
+          <strong>Reference</strong>
+        </div>
+        <div style="flex:1 1 150px;max-width:280px;text-align:center;border:1px solid #8795a655;
+                    border-top:4px solid #e98038;border-radius:12px;padding:14px">
+          <strong>Danger 1</strong>
+          <img src="data:image/png;base64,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" alt="Saved Frogger frame for Danger 1"
+            width="128" height="168" style="display:block;margin:12px auto;width:128px;max-width:100%"/>
+          <div>Length 11.47</div>
+          <div style="background:#8795a633;border-radius:5px;margin:6px auto 12px;max-width:150px">
+            <div style="height:8px;width:95.58%;border-radius:5px;background:#e98038"></div>
+          </div>
+          <strong>Dot product 93.06</strong>
+        </div>
+        <div style="flex:1 1 150px;max-width:280px;text-align:center;border:1px solid #8795a655;
+                    border-top:4px solid #e98038;border-radius:12px;padding:14px">
+          <strong>Danger 3</strong>
+          <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAADSCAIAAABCR1ywAAAGS0lEQVR4nO2dMYvbSBiGZ4/9CS5S5CcksLXBxW0Z2MZFYLmtggloi8VdSOEUcbGXTrhYw2FSJSykcLNw5R6cwdUVC8k/SOPCP+JY604rSxrbkmY037zzPsUiaSez8+nRN5b0WYpSBJoj5T+LuJfb0hsuHI1FHMcKBUot5ZfyzQQFhCm6OEszm5FZxL3ip3KwcIoGB2GK5lk0IYQQHznqf3jpegzEIjyLDvYs+vnvlTrqv/laqf3882/sv4X+j3VT9Pxzpf6JUDhFg0PB4FAwOBQMDgWDQ8HgUDA4FAwOBYNDwaFWk6reCyVu0d2LZgaDQ8HgUDA4FAzO8fzj9/LfPG97KMQGrRb8ozOl1LWyyPvpnZJDJCBegU8XPg3a/g7Cj1eg4OtNnOFwbTVegYJ1MLPFC96M+H3dQfuX2VMB8bYqWB8kZnZGAuIVMkVXPVp9PyCuW4uXxQYQWGwIFAoGh4LBoWBwWGwAx5unC09fd7Or99+WZtvbIH6hlPr0/9q74Q/D7XGm6Jyt0i1N2ttg29bj8maLsfY4gnVuTG23QcHWHmdV20MJJk2gYHA8EKw7PzK13Qab86N3hc3a86aq7aEEl7rZbatqexsUnO2xVbX9gbDYAAKLDYFCweBQMDgUDA6LDeB4U2zYS3Tm3Teztpje/ff9S8gv3TnYiZGFA8J2/zUIS3BkeacLkRqu4AAzG0dwk50YHdDedv+WwBGs24lTQ9lju39L4AjWEVXc6VWF2e6/ISw2gMBiQ6BQMDgUDA4Fg8NiAzjuiw3ZR6HH48FoNCtdSKn6oqSo4osQpPWPM0WnkY/Hg/SnwT0y1fTjS//eC47O1Gg0S72m6Wvq3SuRph9f+vdecELn5GlCzk7OvuTZVFgeuxecjXw8HqwftjI4TejaeTDd3rNpP7rt0vr3XnASebo7RqNZkrjpgtn+926X1r/3gosH+PRua3LObjfV/97t0vqvDYsNILDYECgUDA4Fg0PB4LDYAE6FYkP84uktIcMfxcfR224viljqzjl0is7+geJq++1FEQveOQcJLu1xx5+x3V4Useydw5MscCgYnIMEl36q7/iot91eFEPZO+fQDM71uPcP2G4viqHgncNiAwgsNgSK9uGz1T9/tzsS0ojLm/LtzGBwjnS/WK1etTsS0ojLm5/V7kUTDDhFg0PB4FAwOBQMDgWDQ8HgUHCotyqfPfuz3ZGQRujuZzCDwaFgcCgYHAoOtZpEME6y9E826B5pkc16vX580Uenky7rSNr4TjZe8Cl6vaG4jEouXnzBpBQKBoeCwaFgcHAEdzYUl1HJxRvKf8qRDbWD7viQGHEymJRCweBQMDgUDA6LDSCEUmzYwfL88W2v3duz0lVU0C6TdtDddgmvNjjBy03KFsE2HZDghNwUDU9wgpdheA1RcBd6KtYR0HXw8vwum765VVTCzeBuGAkdUAaHCQWDQ8HgUDA4LDaAoKspHNUrNiT/KmmTXXaF7fH0xcdr8jIp7VHIS9Rsj6fvc7z1r4PTQzj5M/0PL90e1LbHM5cdr/mTrFy/zuvHtsfTlx2vecG5CJ1PX7bHM5cdr/kpWvgRzQyun8FpbPOP353H2cJ45j7HW/MyiUiDr1EKFAoGh4LBoWBwWGwAQdCTDV/OH3JbLm5Pvpw/XNyeKGFczU4ng/vSBV/idTBF5wIT6DXH1ew0/eldvA6+dJc7oosHuBwmg/us1xrp6zxeNydZF7cn6YGcXRbIJGO0hl3n8br52mz2KJacwVfb03Ky2jCJ8TO4+JkkPIMnG6Ppgl/xOhDs0Wdw88nZebwsNoDAYkOgUDA4FAwOBYPDYgMI1osNi7inlOoNF6WreCw8iZeXSegZbKT35PgtIvCIDi1ew/eic1MWPD3x8RoWLDZOS8iP14xggVOTVXr+xGvsOngR97KHc24Vj4Un8fIsGgQWGwJFeydrtXrV7khIIy5vfla7k0Uw4BQNDgWDQ8HgUDA4FAwOBYNDweBQMDjHVe+MEL9gBod6L5q3MDHQlgt388fVX0qpt5Nfc8vkEGyUYlkuDBQKBoeCwan5GUx8gRkMDgWDQ8HgUDA4FAwOBYNDweBQMDgUDA4Fg0PB4FAwOBQMDgWDQ8HgUDA4FAwOBYNDweBQMDgUDA4FK2z+BewAAEMRA5/BAAAAAElFTkSuQmCC" alt="Saved Frogger frame for Danger 3"
+            width="128" height="168" style="display:block;margin:12px auto;width:128px;max-width:100%"/>
+          <div>Length 8.19</div>
+          <div style="background:#8795a633;border-radius:5px;margin:6px auto 12px;max-width:150px">
+            <div style="height:8px;width:68.25%;border-radius:5px;background:#e98038"></div>
+          </div>
+          <strong>Dot product 66.72</strong>
+        </div>
+    </div>
+    <p>Compare both orange picks with the blue reference. Danger 1 has the larger
+    dot product, but Danger 3 points slightly closer to the reference direction
+    (cosine 0.9945 versus 0.9905). The longer vector explains why Danger 1 wins
+    on dot product. The Appendix shows the calculation.</p><h2>Explore the study</h2>
 <ol>
 <li><strong>Frame selection</strong> shows the saved examples. Look at the whole stack for motion clues. The local dashboard also lets you save new picks.</li>
 <li><strong>Similarity comparison</strong> compares a reference with the other picks. Try Baseline 2 on the Strong checkpoint, then switch between dot product and cosine. Check the embedding magnitudes and heatmaps to see why the rankings change.</li>

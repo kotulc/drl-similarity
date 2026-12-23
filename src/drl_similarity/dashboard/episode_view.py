@@ -271,8 +271,8 @@ def inspect_step(
         step = step_control(ep)
     fig.add_vline(x=step, line_width=1, line_dash="dash", line_color="#8394a6")
     chart.plotly_chart(ui.themed_plot(fig), width="stretch", theme=None)
-    image, table = st.columns([1, 3])
-    image.image(_track(*ep.file, "rgb")[step], width=150)
+    image, table = st.columns([1, 3], gap="large")
+    image.image(_track(*ep.file, "rgb")[step], width=176)
     table.write(
         f"Step {step} · Reward {ep.info['rewards'][step]:g} · Lives {ep.info['lives'][step]}"
     )
