@@ -77,10 +77,22 @@ def write(name, obj):
     )
 
 
+def export_previews(key, frames):
+    """Pack step previews into 10 by 10 sheets for the episode inspector."""
+    width, height = 128, 168
+    for start in range(0, len(frames), 100):
+        sheet = Image.new("RGB", (10 * width, 10 * height))
+        for i, frame in enumerate(frames[start : start + 100]):
+            preview = Image.fromarray(frame).resize((width, height), Image.Resampling.NEAREST)
+            sheet.paste(preview, (i % 10 * width, i // 10 * height))
+        sheet.save(OUT / f"frames-{key}-{start // 100}.webp", lossless=True)
+
+
 def episode_metadata(directory):
     episodes = {}
     for path in sorted((directory / "recordings").glob("*.npz")):
         with np.load(path, allow_pickle=False) as source:
+            export_previews(path.stem, source["rgb"])
             episodes[path.stem] = dict(
                 rewards=source["rewards"].tolist(), lives=source["lives"].tolist()
             )

@@ -764,9 +764,7 @@ function Mean({ means, setMeans }) {
 function EpisodeCharts({ study, episode, metric, data, means, clusters, k, enabled }) {
   const { rewards, lives } = study.episodes[episode],
     last = rewards.length - 1
-  const [step, jump] = useState(0),
-    [start, from] = useState(0),
-    [end, to] = useState(last)
+  const [step, jump] = useState(0)
   const [selected, set] = useState(''),
     [only, toggle] = useState(false)
   const { ink, grid } = usePlotColors(),
@@ -776,7 +774,7 @@ function EpisodeCharts({ study, episode, metric, data, means, clusters, k, enabl
   if (!lines.length) return <p>Check a reference pick to compare it with the episode.</p>
   const focus = lines.some((l) => l.name === selected) ? selected : clusters ? lines[0].name : ''
   const idx = lines.findIndex((l) => l.name === focus)
-  const x = sequence(end - start + 1).map((i) => i + start),
+  const x = sequence(last + 1),
     [labels, assigned] = data.clusters[k]
   const values = lines.map((l) =>
     x.map((t) => avg(available(l.ids.map((i) => data.scores[metric][i][t])))),
@@ -855,7 +853,7 @@ function EpisodeCharts({ study, episode, metric, data, means, clusters, k, enabl
           showlegend: true,
           legend: { orientation: 'h', y: 1.02, yanchor: 'bottom' },
           margin: { l: 92, r: 18, t: 16, b: 48 },
-          xaxis: { title: 'Agent step', anchor: 'y3', range: [start - 0.5, end + 0.5] },
+          xaxis: { title: 'Agent step', anchor: 'y3', range: [-0.5, last + 0.5] },
           yaxis: {
             domain: [0.83, 1],
             tickvals: [0, 1, 2],
@@ -895,45 +893,35 @@ function EpisodeCharts({ study, episode, metric, data, means, clusters, k, enabl
             '.'}{' '}
         {distance ? 'Lower raw scores are closer.' : 'Higher raw scores rank first.'}
       </p>
-      <b>
-        Step {step} · Reward {rewards[step]} · Lives {lives[step]}{' '}
-        {clusters ? ' · Cluster C' + labels[step] : ''}
-      </b>
-      {lines.map((l, i) => (
-        <div key={l.name} className={styles.rank}>
-          <b style={{ color: l.color }}>●</b>
-          {l.name}
-          {clusters && !means ? ' · C' + assigned[l.ids[0]] : ''}
-          <b>{fmt(values[i][step - start])}</b>
+      <div className={styles.inspector}>
+        <div
+          className={styles.frame}
+          role="img"
+          aria-label={`Frogger frame at step ${step} in ${episode}`}
+          style={{
+            backgroundImage: `url("${root}frames-${episode}-${Math.floor(step / 100)}.webp")`,
+            backgroundPosition: `${((step % 10) * 100) / 9}% ${((Math.floor(step / 10) % 10) * 100) / 9}%`,
+          }}
+        />
+        <div>
+          <b>
+            Step {step} · Reward {rewards[step]} · Lives {lives[step]}{' '}
+            {clusters ? ' · Cluster C' + labels[step] : ''}
+          </b>
+          {lines.map((l, i) => (
+            <div key={l.name} className={styles.rank}>
+              <b style={{ color: l.color }}>●</b>
+              {l.name}
+              {clusters && !means ? ' · C' + assigned[l.ids[0]] : ''}
+              <b>{fmt(values[i][step])}</b>
+            </div>
+          ))}
         </div>
-      ))}
+      </div>
     </>
   )
   return (
     <>
-      {!clusters && (
-        <div className={styles.row}>
-          <Slider
-            name="First step"
-            max={end}
-            value={start}
-            set={(v) => {
-              from(v)
-              jump(Math.max(step, v))
-            }}
-          />
-          <Slider
-            name="Last step"
-            min={start}
-            max={last}
-            value={end}
-            set={(v) => {
-              to(v)
-              jump(Math.min(step, v))
-            }}
-          />
-        </div>
-      )}
       {clusters ? (
         <div className={styles.row}>
           <Select
@@ -960,8 +948,8 @@ function EpisodeCharts({ study, episode, metric, data, means, clusters, k, enabl
       )}
       <Slider
         name={clusters ? 'Episode step' : 'Inspect step'}
-        min={start}
-        max={end}
+        min={0}
+        max={last}
         value={step}
         set={jump}
       />

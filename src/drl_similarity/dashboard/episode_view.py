@@ -68,7 +68,6 @@ def load_episode(
     description: str,
     *,
     path_radius: int = 0,
-    full_episode: bool = False,
 ) -> Episode | None:
     st.html(STYLE)
     ui.workspace_heading(data, title, description)
@@ -142,12 +141,7 @@ def load_episode(
     st.caption(f"{charts.metric_label(metric)} | {charts.metric_direction(metric)}")
     info = episodes[name]
     last = len(info["rewards"]) - 1
-    lo, hi = 0, last
-    if not full_episode:
-        lo, hi = st.slider(
-            "Episode steps (inclusive)", 0, last, (0, last), key=f"episode_span_{name}"
-        )
-    steps = np.arange(lo, hi + 1)
+    steps = np.arange(last + 1)
     entry = entries[model, layer]
     path = run.selected[model].path
     if not path.is_file():

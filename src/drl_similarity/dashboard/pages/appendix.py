@@ -210,7 +210,7 @@ visibility. Use the pick checkboxes to change which scores count.
 events and frame inspector. Every checked pick is a fixed reference. If you
 select a 450-step recording and check a pick saved at step 305 in another
 recording, all 450 comparisons use the same embedding from step 305.
-Only the episode range slider narrows the displayed interval. If a pick belongs
+The timeline always spans the full recording. If a pick belongs
 to the selected recording, its line includes the comparison with itself.
 Use **Focus line** and **Only show focused line** to follow one reference.
 

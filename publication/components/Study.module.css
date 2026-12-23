@@ -355,3 +355,27 @@ article > main:has(> .shell) {
 .tabs {
   flex-wrap: wrap;
 }
+
+.inspector {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+.frame {
+  width: 128px;
+  height: 168px;
+  background-size: 1000% 1000%;
+  background-repeat: no-repeat;
+  background-color: var(--surface);
+  border-radius: 5px;
+}
+@media (max-width: 540px) {
+  .inspector {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .frame {
+    justify-self: center;
+  }
+}

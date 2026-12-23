@@ -237,7 +237,6 @@ def render(data: DashboardData) -> None:
             "Episode clusters",
             "Follow a reference through PC1 and PC2 alongside the other saved picks.",
             path_radius=PATH_RADIUS,
-            full_episode=True,
         )
         if ep is None:
             return

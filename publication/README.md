@@ -74,7 +74,8 @@ pick labels, episode IDs, step numbers, center vectors, projections, pair
 scores at aligned offsets, and the Appendix. Episode similarity includes
 each saved pick compared with every step and optional set means. Episode
 clusters includes PCA paths and K-means assignments from layer activations.
-The snapshot also includes rewards and lives for each step. Check the labels and images
+The snapshot also includes rewards, lives and a frame preview for every step.
+Each WebP sheet holds up to 100 previews in row order. Check the labels and images
 before publishing. Keep full recordings, model weights and local selection
 files out of the publication folder.
 
