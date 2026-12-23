@@ -12,7 +12,8 @@ from markdown_it import MarkdownIt
 from PIL import Image
 
 from drl_similarity.config import load_config
-from drl_similarity.dashboard import charts
+from drl_similarity.dashboard import charts, episode
+from drl_similarity.dashboard.comparison import comparison_scale
 from drl_similarity.dashboard.data import load_dashboard_data, select_rows, stack_strip
 from drl_similarity.dashboard.pages import appendix
 from drl_similarity.dashboard.pages import similarity_comparison as comparison
@@ -38,6 +39,14 @@ class StaticGuide:
         return nullcontext()
 
     def markdown(self, text):
+        # The static reader has no math renderer.
+        if "$$" in text:
+            before, _, after = text.split("$$")
+            text = (
+                before
+                + "\n`cosine(x, y) = dot(x, y) / (length(x) * length(y))`\n"
+                + after.replace("$i$", "`i`")
+            )
         self.parts.append(self.md.render(text))
 
     def caption(self, text):
@@ -66,6 +75,57 @@ def write(name, obj):
     (OUT / name).write_text(
         json.dumps(obj, separators=(",", ":"), allow_nan=False), encoding="utf8"
     )
+
+
+def episode_metadata(directory):
+    episodes = {}
+    for path in sorted((directory / "recordings").glob("*.npz")):
+        with np.load(path, allow_pickle=False) as source:
+            episodes[path.stem] = dict(
+                rewards=source["rewards"].tolist(), lives=source["lives"].tolist()
+            )
+    return episodes
+
+
+def export_episodes(directory, manifest, data, run_id, inputs, name, layer, picks):
+    episodes = manifest["episodes"]
+    files = []
+    for key in episodes:
+        path = directory / "recordings" / f"{key}.npz"
+        files.append((path, path.stat().st_mtime_ns, (0,)))
+    windows = comparison.recorded_windows(
+        *inputs[:-1], tuple(files), max(len(e["rewards"]) for e in episodes.values())
+    )
+    vectors = {key: windows[key, 0].activations for key in episodes}
+    refs = np.stack([vectors[p.episode][p.step] for p in picks])
+    scales = {m: comparison_scale(data, run_id, name, layer, m) for m in manifest["metrics"]}
+    for key, x in vectors.items():
+        scores = {}
+        for metric, scale in scales.items():
+            values = episode.similarities(x, refs, metric, scale).T
+            scores[metric] = [
+                [round(float(v), 7) if np.isfinite(v) else None for v in row] for row in values
+            ]
+        xy, center, basis, shares = episode.episode_pca(x)
+        paths = []
+        for pick in picks:
+            start = max(0, pick.step - 50)
+            coords = (vectors[pick.episode][start : pick.step + 51] - center) @ basis.T
+            paths.append([start - pick.step, coords.round(7).tolist()])
+        clusters = {}
+        for count in range(2, 11):
+            labels, assigned = episode.cluster_episode(x, refs, count)
+            clusters[count] = [labels.tolist(), assigned.tolist()]
+        write(
+            f"episode-{key}-{name}-{layer}.json",
+            dict(
+                scores=scores,
+                xy=xy.round(7).tolist(),
+                variance=shares.tolist(),
+                paths=paths,
+                clusters=clusters,
+            ),
+        )
 
 
 def export():
@@ -100,6 +160,7 @@ def export():
     ]
     manifest = dict(
         picks=[],
+        episodes=episode_metadata(directory),
         layers={},
         models=models,
         metrics={m: charts.metric_label(m) for m in metrics},
@@ -142,21 +203,7 @@ def export():
             manifest["layers"][layer] = vectors.shape[1]
             result = dict(checkpoint=entry.checkpoint_sha256, vectors=vectors.tolist(), scores={})
             for metric in metrics:
-                scale = None
-                if metric == "normalized_euclidean":
-                    rows = select_rows(
-                        data.summaries, run_id=run_id, checkpoint=name, layer=layer, metric=metric
-                    )
-                    scale = comparison.distance_standardizer(
-                        data.study.activations_dir,
-                        data.study.metrics_manifest_sha256,
-                        run_id,
-                        name,
-                        layer,
-                        train_only=not rows.preprocessing.str.contains(
-                            "fit_on_all_clips", na=False
-                        ).any(),
-                    )
+                scale = comparison_scale(data, run_id, name, layer, metric)
                 pairs = []
                 for a, b in combinations(range(len(picks)), 2):
                     offsets, scores = comparison.aligned_scores(
@@ -183,6 +230,7 @@ def export():
                     pairs=pairs, xy=xy.tolist(), variance=variance.tolist()
                 )
             write(f"{name}-{layer}.json", result)
+            export_episodes(directory, manifest, data, run_id, inputs, name, layer, picks)
             print(name, layer, flush=True)
     write("study.json", manifest)
 

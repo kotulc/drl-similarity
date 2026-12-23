@@ -3,7 +3,13 @@ import { useTheme } from 'next-themes'
 import styles from './Study.module.css'
 
 const root = (process.env.NEXT_PUBLIC_BASE_PATH || '') + '/assets/results/'
-const tabs = ['Frame selection', 'Similarity comparison', 'Appendix']
+const tabs = [
+  'Frame selection',
+  'Similarity comparison',
+  'Episode similarity',
+  'Episode clusters',
+  'Appendix',
+]
 const groups = ['baseline', 'danger']
 // Keep the two group identities stable as the site accent changes.
 function usePlotColors() {
@@ -157,6 +163,11 @@ function Plot({ traces, layout }) {
         traces,
         {
           autosize: true,
+          hoverlabel: {
+            bgcolor: ink === '#334155' ? '#ffffff' : '#182331',
+            font: { color: ink, size: 13 },
+            namelength: -1,
+          },
           showlegend: false,
           margin: { l: 58, r: 16, b: 48, t: 16 },
           font: { family: 'system-ui', size: 11, color: ink },
@@ -207,8 +218,8 @@ function MapPlot({ model, picks, index, distance, label }) {
             textfont: { color: 'white' },
             marker: {
               size: dots.map((d) => (d.rank ? 23 : 28)),
-              color: dots.map((d) => (d.rank ? '#126abe' : '#172d43')),
-              line: { color: 'white', width: 1 },
+              color: dots.map((d) => palette[d.i]),
+              line: { color: 'white', width: dots.map((d) => (d.rank ? 1 : 4)) },
             },
             hovertext: dots.map(
               (d) => picks[d.i].title + ' · ' + (d.rank ? label + ' ' + fmt(d.score) : 'Reference'),
@@ -232,10 +243,10 @@ function MapPlot({ model, picks, index, distance, label }) {
 }
 
 function differences(vectors, picks, index) {
-  return groups.map((group) => {
-    const rows = vectors.filter((_, i) => i !== index && picks[i].group === group)
-    const values = vectors[index].map((x, i) => [i, x, avg(rows.map((r) => r[i]))])
-    return { group, n: rows.length, values, delta: values.map(([, x, m]) => m - x) }
+  return picks.flatMap((pick, j) => {
+    if (j === index) return []
+    const values = vectors[index].map((x, i) => [i, x, vectors[j][i]])
+    return [{ group: pickName(pick, j), values, delta: values.map(([, x, v]) => v - x) }]
   })
 }
 
@@ -248,7 +259,7 @@ function Heat({ map, limit }) {
   return (
     <>
       <h3>
-        {cap(group)} · {n} picks · {delta.length} elements
+        {cap(group)} · · {delta.length} elements
       </h3>
       <Plot
         traces={[
@@ -267,9 +278,9 @@ function Heat({ map, limit }) {
             xgap: 1,
             ygap: 1,
             showscale: !!limit,
-            colorbar: { orientation: 'h', thickness: 9, title: 'Mean − reference', y: -0.28 },
+            colorbar: { orientation: 'h', thickness: 9, title: 'Pick − reference', y: -0.28 },
             hovertemplate:
-              'Element %{customdata[0]}<br>Reference %{customdata[1]:.5g}<br>Group mean %{customdata[2]:.5g}<br>Difference %{z:+.5g}<extra></extra>',
+              'Element %{customdata[0]}<br>Reference %{customdata[1]:.5g}<br>Pick %{customdata[2]:.5g}<br>Difference %{z:+.5g}<extra></extra>',
           },
         ]}
         layout={{
@@ -290,139 +301,639 @@ function Heat({ map, limit }) {
   )
 }
 
-function Stats({ models, picks, radius, label, metric, distance }) {
-  const { groups: colors } = usePlotColors()
-  const steps = sequence(2 * radius + 1).map((i) => i - radius)
-  function points(model, filter, ref) {
-    const pairs = model.pairs.filter(([a, b]) => filter(a, b))
-    return steps.map((t) => {
-      const samples = pairs.map(([a, b, start, v]) => [a, b, v[t - start]]).filter((r) => r[2] != null)
-      return {
-        mean: avg(samples.map((r) => r[2])),
-        n: samples.length,
-        detail: samples.map(([a, b, v]) => picks[a === ref ? b : a].title + ' · ' + fmt(v)).join('<br>'),
-      }
-    })
+const palette = ['#105393', '#1976d2', '#459beb', '#a3380b', '#d4541b', '#ef8937']
+const clusterColors = [
+  '#440154',
+  '#482878',
+  '#3e4989',
+  '#31688e',
+  '#26828e',
+  '#1f9e89',
+  '#35b779',
+  '#6ece58',
+  '#b5de2b',
+  '#fde725',
+]
+const clusterColor = (id, k) => clusterColors[Math.round((9 * (id - 1)) / Math.max(1, k - 1))]
+const pickName = (p, i) => cap(p.group) + ' ' + (1 + (i % 3)) + ' · ' + p.title
+const isDistance = (m) => ['mean_absolute_difference', 'normalized_euclidean'].includes(m)
+function series(picks, indices, means) {
+  const sets = means
+    ? groups.map((g) => indices.filter((i) => picks[i].group === g)).filter((ids) => ids.length)
+    : indices.map((i) => [i])
+  return sets.map((ids) => {
+    const i = ids[0],
+      group = picks[i].group
+    return {
+      ids,
+      group,
+      color: means ? palette[group === 'baseline' ? 1 : 4] : palette[i],
+      name: means ? cap(group) + ' mean' : pickName(picks[i], i),
+    }
+  })
+}
+const available = (xs) => xs.filter(Number.isFinite)
+function scoreTrace(line, x, y, focus) {
+  const active = focus === line.name
+  return {
+    name: line.name,
+    x,
+    y,
+    mode: 'lines+markers',
+    opacity: !focus || active ? 1 : 0.45,
+    line: { color: line.color, width: active ? 1.1 : 0.8 },
+    marker: { color: line.color, size: active ? 2 : 1.5 },
+    hovertemplate: line.name + ' · %{y:.4f}<extra></extra>',
   }
-  const columns = ['Within baseline', 'Between groups', 'Within danger'].map((title, k) => ({
-    title,
-    series: models.map((m) =>
-      points(
-        m,
-        (a, b) => Number(picks[a].group === 'danger') + Number(picks[b].group === 'danger') === k,
-      ),
-    ),
-  }))
-  const all = picks.map((p, i) =>
-    models.map((m) =>
-      groups.map((g) =>
-        points(m, (a, b) => (a === i && picks[b].group === g) || (b === i && picks[a].group === g), i),
-      ),
-    ),
+}
+function Focus({ lines, focus, set, only, toggle }) {
+  return (
+    <div className={styles.row}>
+      <Select
+        name="Focus line"
+        value={focus}
+        set={set}
+        values={{ '': 'All lines', ...Object.fromEntries(lines.map((l) => [l.name, l.name])) }}
+      />
+      <label>
+        <input
+          type="checkbox"
+          checked={only}
+          disabled={!focus}
+          onChange={(e) => toggle(e.target.checked)}
+        />{' '}
+        Only show focused line
+      </label>
+    </div>
   )
-  const vals = all
-    .flat(3)
-    .map((p) => p.mean)
-    .filter((v) => v != null)
-  if (!vals.length) return <p>No defined pair scores.</p>
-  const lo = Math.min(...vals),
-    hi = Math.max(...vals),
-    pad = Math.max(0.015, (hi - lo) * 0.12)
-  const range =
-    metric === 'dot_product'
-      ? [lo - pad, hi + pad]
-      : distance
-        ? [Math.max(0, lo - pad), hi + pad]
-        : [Math.max(-1, lo - pad), Math.min(1, hi + pad)]
+}
+function Stats({ models, picks, radius, label, index, means }) {
+  const [focus, set] = useState(''),
+    [only, toggle] = useState(false)
+  const lines = series(
+    picks,
+    sequence(picks.length).filter((i) => i !== index),
+    means,
+  )
+  const x = sequence(radius * 2 + 1).map((i) => i - radius)
+  const charts = models.map((model) => {
+    const targets = []
+    for (const [a, b, start, v] of model.pairs)
+      if (a === index || b === index) targets[a === index ? b : a] = { start, v }
+    return lines.map((l) => {
+      const values = x.map((t) => avg(available(l.ids.map((i) => targets[i].v[t - targets[i].start]))))
+      const trace = scoreTrace(l, x, values, focus)
+      trace.marker.size = x.map((t) => (t === 0 ? 9 : 4))
+      trace.line.width = l.name === focus ? 2.5 : 1.5
+      return trace
+    })
+  })
+  const scores = available(charts.flatMap((ts) => ts.flatMap((t) => t.y)))
+  const lo = Math.min(...scores),
+    hi = Math.max(...scores),
+    pad = Math.max(0.005, (hi - lo) * 0.1)
   return (
     <>
-      <h2>Baseline vs. danger</h2>
+      <h2>Scores against {picks[index].title}</h2>
       <p>
-        Each cell averages distinct pairs at one offset. Between groups, each baseline pick is paired
-        with every danger pick. Counts decrease at episode boundaries.
+        {means
+          ? 'Each set averages available scores against the reference.'
+          : 'Each line compares the reference with one other pick.'}{' '}
+        Self-comparisons are excluded.
       </p>
-      <div className={styles.scroll}>
-        <table>
-          <thead>
-            <tr>
-              <th rowSpan="2">Offset</th>
-              {columns.map((c) => (
-                <th key={c.title} colSpan={models.length}>
-                  {c.title}
-                </th>
-              ))}
-            </tr>
-            <tr>
-              {columns.flatMap((c) => models.map((m) => <th key={c.title + m.name}>{cap(m.name)}</th>))}
-            </tr>
-          </thead>
-          <tbody>
-            {steps.map((t, j) => (
-              <tr key={t} className={t === 0 ? styles.zero : ''}>
-                <th>{t > 0 ? '+' + t : t}</th>
-                {columns.flatMap((c) =>
-                  c.series.map((s, k) => (
-                    <td key={c.title + k}>
-                      {fmt(s[j].mean)}{' '}
-                      <small>
-                        {s[j].n} {s[j].n === 1 ? 'pair' : 'pairs'}
-                      </small>
-                    </td>
-                  )),
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p>Each line averages one pick against the other picks in a group. Hover for individual scores.</p>
-      {groups.map((group) => (
-        <div key={group}>
-          <h2>{cap(group)} picks</h2>
-          {groups.map((g, k) => (
-            <b key={g} style={{ color: colors[k], marginRight: 20 }}>
-              ● {cap(g)} mean
-            </b>
-          ))}
-          <div className={styles.plots}>
-            {picks.map(
-              (p, i) =>
-                p.group === group && (
-                  <div key={i}>
-                    <h3>{p.title}</h3>
-                    {models.map((m, j) => (
-                      <div key={m.name}>
-                        <small>{cap(m.name)}</small>
-                        <Plot
-                          traces={all[i][j].map((line, k) => ({
-                            type: 'scatter',
-                            mode: 'lines+markers',
-                            name: cap(groups[k]),
-                            line: { color: colors[k] },
-                            x: steps,
-                            y: line.map((s) => s.mean),
-                            text: line.map((s) => s.detail),
-                            hovertemplate: '%{fullData.name} · mean %{y:.4f}<br>%{text}<extra></extra>',
-                          }))}
-                          layout={{
-                            height: 235,
-                            yaxis: { range, title: label },
-                            xaxis: { title: 'Step offset', dtick: Math.max(1, Math.ceil(radius / 3)) },
-                          }}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                ),
-            )}
+      <Focus {...{ lines, focus, set, only, toggle }} />
+      <div className={styles.models}>
+        {models.map((m, k) => (
+          <div key={m.name}>
+            <h3>{cap(m.name)}</h3>
+            <Plot
+              traces={charts[k].filter((t) => !only || !focus || focus === t.name)}
+              layout={{
+                height: 400,
+                showlegend: true,
+                legend: { orientation: 'h', y: -0.22 },
+                hovermode: 'x unified',
+                xaxis: { title: 'Offset from saved step', range: [-radius - 0.2, radius + 0.2] },
+                yaxis: { title: label, range: scores.length ? [lo - pad, hi + pad] : undefined },
+              }}
+            />
           </div>
+        ))}
+      </div>
+      <details>
+        <summary>Scores by offset</summary>
+        <div className={styles.scroll}>
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Comparison</th>
+                {x.map((t) => (
+                  <th key={t}>{t}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {charts.map((ts, k) =>
+                ts.map((t) => (
+                  <tr key={k + t.name}>
+                    <td>{cap(models[k].name)}</td>
+                    <td>{t.name}</td>
+                    {t.y.map((v, i) => (
+                      <td key={i}>{fmt(v)}</td>
+                    ))}
+                  </tr>
+                )),
+              )}
+            </tbody>
+          </table>
         </div>
-      ))}
+      </details>
     </>
   )
 }
 
-function Comparison({ study, index, set, visible }) {
+function Slider({ name, min = 0, max, value, set }) {
+  return (
+    <label className={styles.slider}>
+      {name} <b>{value}</b>
+      <input type="range" min={min} max={max} value={value} onChange={(e) => set(+e.target.value)} />
+    </label>
+  )
+}
+
+function Trajectory({ data, lines, focus, step, k, means }) {
+  const { ink } = usePlotColors()
+  const [mode, view] = useState('Pick paths'),
+    [radius, span] = useState(10),
+    [offset, move] = useState(0),
+    [history, trail] = useState(10)
+  const { xy, variance, paths } = data,
+    [labels] = data.clusters[k]
+  const picks = mode === 'Pick paths',
+    r = picks ? radius : 0
+  function coords(points) {
+    return { x: points.map((p) => p[0]), y: points.map((p) => p[1]) }
+  }
+  const traces = [
+    {
+      ...coords(xy),
+      mode: 'markers',
+      name: 'Full episode',
+      showlegend: false,
+      marker: { color: labels.map((id) => clusterColor(id, k)), size: 5, opacity: 0.2 },
+      text: labels.map((id, t) => 'Step ' + t + ' · C' + id),
+      hovertemplate: '%{text}<extra></extra>',
+    },
+  ]
+  if (!picks)
+    traces.push({
+      ...coords(xy),
+      mode: 'lines',
+      line: { color: ink, width: 1.4 },
+      opacity: 0.38,
+      name: 'Episode path',
+      hoverinfo: 'skip',
+    })
+  const order = lines
+    .map((_, i) => i)
+    .filter((i) => i !== focus)
+    .concat(focus)
+  for (const i of order) {
+    const { ids, color, name } = lines[i],
+      selected = i === focus
+    const points = [],
+      times = []
+    for (let t = -r; t <= r; t++) {
+      const group = ids.map((j) => paths[j][1][t - paths[j][0]]).filter(Boolean)
+      if (!group.length) continue
+      points.push([0, 1].map((axis) => avg(group.map((p) => p[axis]))))
+      times.push(t)
+    }
+    const legendgroup = String(i)
+    traces.push({
+      ...coords(points),
+      mode: 'lines+markers',
+      legendgroup,
+      name,
+      legendrank: selected ? 1 : 100,
+      opacity: selected ? 1 : 0.55,
+      line: { color, width: selected ? 3.5 : 1.4 },
+      marker: { color, size: times.map((t) => (t === 0 && !selected ? 9 : 0)) },
+      text: times.map((t) => 'Offset ' + t),
+      hovertemplate: '%{text}<br>PC1 %{x:.3f} · PC2 %{y:.3f}<extra>%{fullData.name}</extra>',
+    })
+    if (picks && offset && times.includes(offset))
+      traces.push({
+        ...coords([points[times.indexOf(offset)]]),
+        mode: 'markers',
+        showlegend: false,
+        legendgroup,
+        hoverinfo: 'skip',
+        marker: { symbol: 'circle-open', color, size: selected ? 14 : 9, line: { width: 2 } },
+      })
+    if (selected) {
+      const point = points[times.indexOf(0)]
+      traces.push({
+        ...coords([point]),
+        mode: 'markers+text',
+        showlegend: false,
+        legendgroup,
+        text: [name.split(' · ')[0]],
+        textposition: point[1] > 0 ? 'bottom center' : 'top center',
+        marker: { symbol: 'diamond', color, size: 16, line: { color: ink, width: 2 } },
+        hovertemplate: name + '<extra></extra>',
+      })
+    }
+  }
+  if (history && step)
+    traces.push({
+      ...coords(xy.slice(Math.max(0, step - history), step + 1)),
+      name: 'Recent steps',
+      mode: 'lines',
+      line: { color: ink, width: 2.5 },
+      hoverinfo: 'skip',
+    })
+  traces.push({
+    ...coords([xy[step]]),
+    mode: 'markers',
+    name: 'Episode cursor',
+    marker: { symbol: 'circle', color: '#ff1493', size: 18, line: { color: ink, width: 3 } },
+    hovertemplate: 'Step ' + step + ' · C' + labels[step] + '<extra></extra>',
+  })
+  const all = xy.concat(paths.flatMap((p) => p[1]))
+  function axis(i) {
+    const values = all.map((p) => p[i]),
+      lo = Math.min(...values),
+      hi = Math.max(...values),
+      pad = (hi - lo) * 0.1 || 1
+    return {
+      title: 'PC' + (i + 1) + ' · ' + (variance[i] * 100).toFixed(1) + '% variance',
+      range: [lo - pad, hi + pad],
+      constrain: 'domain',
+    }
+  }
+  return (
+    <>
+      <h2>Latent trajectories</h2>
+      <Switch items={['Pick paths', 'Episode path']} value={mode} set={view} />
+      <p>
+        <b>{lines[focus].name}</b> · Step {step} · C{labels[step]} · PC1 {fmt(xy[step][0])} · PC2{' '}
+        {fmt(xy[step][1])}
+      </p>
+      <p>
+        {picks
+          ? 'The bold path follows the highlighted reference. Move Inspect offset to compare positions around each saved step.'
+          : 'The selected recording moves past fixed reference markers.'}{' '}
+        The magenta circle follows Episode step.
+      </p>
+      <div className={styles.row}>
+        {sequence(k).map((i) => (
+          <span key={i}>
+            <b style={{ color: clusterColor(i + 1, k) }}>●</b> C{i + 1}
+          </span>
+        ))}
+      </div>
+      <Plot
+        traces={traces}
+        layout={{
+          height: 550,
+          showlegend: true,
+          legend: { orientation: 'h', y: -0.17 },
+          xaxis: axis(0),
+          yaxis: { ...axis(1), scaleanchor: 'x' },
+          hovermode: 'closest',
+        }}
+      />
+      <div className={styles.row}>
+        {picks && (
+          <>
+            <Slider
+              name="Steps either side of each pick"
+              min={1}
+              max={50}
+              value={radius}
+              set={(v) => {
+                span(v)
+                move(Math.min(v, Math.max(-v, offset)))
+              }}
+            />
+            <Slider name="Inspect offset" min={-radius} max={radius} value={offset} set={move} />
+          </>
+        )}
+        <Slider name="Trajectory history" max={xy.length - 1} value={history} set={trail} />
+      </div>
+      <p>
+        Faint dots show all episode steps by cluster. PCA and K-means use the full episode’s layer
+        activations. {means ? 'Set paths average positions at each available offset.' : ''}
+      </p>
+    </>
+  )
+}
+function Episodes({ study, clusters, means, setMeans }) {
+  const [episode, select] = useState(study.picks[0].episode),
+    [model, choose] = useState('strong'),
+    [layer, change] = useState(study.defaultLayer),
+    [metric, score] = useState('cosine')
+  const [enabled, enable] = useState(study.picks.map(() => true)),
+    [k, count] = useState(4)
+  const data = useFile('episode-' + episode + '-' + model + '-' + layer + '.json')
+  return (
+    <>
+      <p>
+        {clusters
+          ? 'Explore the full episode in the selected layer’s activation space.'
+          : 'Each checked pick stays fixed while the selected recording advances.'}
+      </p>
+      <div className={styles.controls}>
+        <Select
+          name="Recorded episode"
+          values={Object.fromEntries(Object.keys(study.episodes).map((n) => [n, n]))}
+          value={episode}
+          set={select}
+        />
+        <Select name="Checkpoint" values={options(study.models)} value={model} set={choose} />
+        <Select
+          name="Latent layer"
+          values={Object.fromEntries(
+            Object.entries(study.layers).map(([l, d]) => [l, l + ' · ' + d + 'D']),
+          )}
+          value={layer}
+          set={change}
+        />
+        <Select name="Metric" values={study.metrics} value={metric} set={score} />
+      </div>
+      <div className={styles.row}>
+        <Mean {...{ means, setMeans }} />
+        {clusters && (
+          <Select
+            name="Clusters"
+            values={Object.fromEntries(sequence(9).map((i) => [i + 2, i + 2]))}
+            value={k}
+            set={(v) => count(+v)}
+          />
+        )}
+      </div>
+      {!clusters && (
+        <div className={styles.models}>
+          {groups.map((g) => (
+            <fieldset className={styles.set} key={g}>
+              <legend>{cap(g)} references</legend>
+              {study.picks.map(
+                (p, i) =>
+                  p.group === g && (
+                    <label key={i}>
+                      <input
+                        type="checkbox"
+                        checked={enabled[i]}
+                        onChange={() => enable(enabled.map((v, j) => (j === i ? !v : v)))}
+                      />{' '}
+                      {p.title} · {p.step}
+                    </label>
+                  ),
+              )}
+            </fieldset>
+          ))}
+        </div>
+      )}
+      {data ? (
+        <EpisodeCharts
+          key={episode}
+          {...{ study, episode, metric, data, means, clusters, k, enabled }}
+        />
+      ) : (
+        <p>
+          {data === false
+            ? 'Recording results unavailable. Reload to retry.'
+            : 'Loading recording results…'}
+        </p>
+      )}
+    </>
+  )
+}
+function Mean({ means, setMeans }) {
+  return (
+    <label>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={means}
+        onChange={(e) => setMeans(e.target.checked)}
+      />{' '}
+      Mean similarity
+    </label>
+  )
+}
+function EpisodeCharts({ study, episode, metric, data, means, clusters, k, enabled }) {
+  const { rewards, lives } = study.episodes[episode],
+    last = rewards.length - 1
+  const [step, jump] = useState(0),
+    [start, from] = useState(0),
+    [end, to] = useState(last)
+  const [selected, set] = useState(''),
+    [only, toggle] = useState(false)
+  const { ink, grid } = usePlotColors(),
+    distance = isDistance(metric)
+  const ids = sequence(study.picks.length).filter((i) => clusters || enabled[i])
+  const lines = series(study.picks, ids, means)
+  if (!lines.length) return <p>Check a reference pick to compare it with the episode.</p>
+  const focus = lines.some((l) => l.name === selected) ? selected : clusters ? lines[0].name : ''
+  const idx = lines.findIndex((l) => l.name === focus)
+  const x = sequence(end - start + 1).map((i) => i + start),
+    [labels, assigned] = data.clusters[k]
+  const values = lines.map((l) =>
+    x.map((t) => avg(available(l.ids.map((i) => data.scores[metric][i][t])))),
+  )
+  function best(v) {
+    const xs = available(v)
+    return xs.length ? (distance ? Math.min(...xs) : Math.max(...xs)) : null
+  }
+  const gap = x.map((_, j) => {
+    const a = clusters
+      ? values[idx][j]
+      : best(lines.map((l, i) => (l.group === 'danger' ? values[i][j] : null)))
+    const b = best(
+      lines.map((l, i) => ((clusters ? i !== idx : l.group === 'baseline') ? values[i][j] : null)),
+    )
+    return a == null || b == null ? null : distance ? b - a : a - b
+  })
+  const annotations = [
+    ['Reward', x.filter((t) => rewards[t] > 0), '#009877', 'triangle-up'],
+    ['Life lost', x.filter((t) => t > 0 && lives[t] < lives[t - 1]), '#d74c68', 'x'],
+  ]
+  const traces = annotations.map(([name, steps, color, symbol], i) => ({
+    name,
+    mode: 'markers',
+    x: steps,
+    y: steps.map(() => i),
+    marker: { color, symbol, size: 10 },
+    showlegend: false,
+    hovertemplate: name + ' · %{x}<extra></extra>',
+  }))
+  if (clusters)
+    traces.push({
+      x,
+      y: x.map(() => 2),
+      mode: 'markers',
+      marker: { symbol: 'square', size: 7, color: x.map((t) => clusterColor(labels[t], k)) },
+      showlegend: false,
+      text: x.map((t) => 'C' + labels[t]),
+      hovertemplate: '%{text} · %{x}<extra></extra>',
+    })
+  lines.forEach((l, i) => {
+    if (only && focus && focus !== l.name) return
+    traces.push({
+      ...scoreTrace(l, x, values[i], focus),
+      yaxis: 'y2',
+      opacity: focus && i !== idx ? 0.6 : 1,
+    })
+  })
+  for (const sign of [1, -1])
+    traces.push({
+      x,
+      y: gap.map((v) => (v == null ? null : sign * Math.max(0, v * sign))),
+      mode: 'lines',
+      line: { width: 0, color: sign > 0 ? '#e27136' : '#2985cd' },
+      fill: 'tozeroy',
+      yaxis: 'y3',
+      showlegend: false,
+      hoverinfo: 'skip',
+    })
+  traces.push({
+    x,
+    y: gap,
+    name: clusters ? 'Lead' : 'Danger advantage',
+    mode: x.length === 1 ? 'markers' : 'lines',
+    line: { color: ink, width: 1 },
+    yaxis: 'y3',
+    showlegend: false,
+  })
+  const timeline = (
+    <>
+      <Plot
+        traces={traces}
+        layout={{
+          height: 570,
+          hovermode: 'x unified',
+          showlegend: true,
+          legend: { orientation: 'h', y: 1.02, yanchor: 'bottom' },
+          margin: { l: 92, r: 18, t: 16, b: 48 },
+          xaxis: { title: 'Agent step', anchor: 'y3', range: [start - 0.5, end + 0.5] },
+          yaxis: {
+            domain: [0.83, 1],
+            tickvals: [0, 1, 2],
+            ticktext: ['Reward', 'Life lost', 'Cluster'],
+            range: [-0.5, clusters ? 2.5 : 1.5],
+          },
+          yaxis2: {
+            domain: [0.36, 0.78],
+            title: study.metrics[metric],
+            gridcolor: grid,
+            automargin: true,
+          },
+          yaxis3: {
+            domain: [0, 0.29],
+            title: clusters ? 'Lead' : 'Difference',
+            gridcolor: grid,
+            zerolinecolor: ink,
+          },
+          shapes: [
+            {
+              type: 'line',
+              x0: step,
+              x1: step,
+              yref: 'paper',
+              y0: 0,
+              y1: 1,
+              line: { color: ink, dash: 'dash', width: 1 },
+            },
+          ],
+        }}
+      />
+      <p>
+        {clusters
+          ? 'Positive lead favors the highlighted reference over the closest other reference.'
+          : 'Positive values favor danger. Negative values favor baseline. The gap compares ' +
+            (means ? 'set means' : 'the best available scores') +
+            '.'}{' '}
+        {distance ? 'Lower raw scores are closer.' : 'Higher raw scores rank first.'}
+      </p>
+      <b>
+        Step {step} · Reward {rewards[step]} · Lives {lives[step]}{' '}
+        {clusters ? ' · Cluster C' + labels[step] : ''}
+      </b>
+      {lines.map((l, i) => (
+        <div key={l.name} className={styles.rank}>
+          <b style={{ color: l.color }}>●</b>
+          {l.name}
+          {clusters && !means ? ' · C' + assigned[l.ids[0]] : ''}
+          <b>{fmt(values[i][step - start])}</b>
+        </div>
+      ))}
+    </>
+  )
+  return (
+    <>
+      {!clusters && (
+        <div className={styles.row}>
+          <Slider
+            name="First step"
+            max={end}
+            value={start}
+            set={(v) => {
+              from(v)
+              jump(Math.max(step, v))
+            }}
+          />
+          <Slider
+            name="Last step"
+            min={start}
+            max={last}
+            value={end}
+            set={(v) => {
+              to(v)
+              jump(Math.min(step, v))
+            }}
+          />
+        </div>
+      )}
+      {clusters ? (
+        <div className={styles.row}>
+          <Select
+            name={means ? 'Highlighted set' : 'Highlighted pick'}
+            values={Object.fromEntries(lines.map((l) => [l.name, l.name]))}
+            value={focus}
+            set={set}
+          />
+          <label>
+            <input type="checkbox" checked={only} onChange={(e) => toggle(e.target.checked)} /> Only show
+            highlighted line
+          </label>
+        </div>
+      ) : (
+        <Focus {...{ lines, focus, set, only, toggle }} />
+      )}
+      {clusters ? (
+        <details open>
+          <summary>Episode timeline</summary>
+          {timeline}
+        </details>
+      ) : (
+        timeline
+      )}
+      <Slider
+        name={clusters ? 'Episode step' : 'Inspect step'}
+        min={start}
+        max={end}
+        value={step}
+        set={jump}
+      />
+      {clusters && <Trajectory {...{ data, lines, step, k, means }} focus={idx} />}
+    </>
+  )
+}
+
+function Comparison({ study, index, set, visible, means, setMeans }) {
   const { picks, metrics, layers } = study
   const [choice, choose] = useState('both'),
     [layer, change] = useState(study.defaultLayer)
@@ -490,32 +1001,33 @@ function Comparison({ study, index, set, visible }) {
         </p>
       ) : (
         <>
+          <div className={styles.row}>
+            <Select
+              name="Reference pick"
+              values={Object.fromEntries(
+                picks.map((p, i) => [i, p.title + ' · ' + p.group + ' · ' + p.episode + ' / ' + p.step]),
+              )}
+              value={index}
+              set={(v) => set(+v)}
+            />
+            <Mean {...{ means, setMeans }} />
+          </div>
+          <Stats key={index + '-' + means} {...{ models, picks, radius, label, index, means }} />
           <details open>
             <summary>Pick embeddings</summary>
             <div className={styles.row}>
-              <Select
-                name="Reference pick"
-                values={Object.fromEntries(
-                  picks.map((p, i) => [
-                    i,
-                    p.title + ' · ' + p.group + ' · ' + p.episode + ' / ' + p.step,
-                  ]),
-                )}
-                value={index}
-                set={(v) => set(+v)}
-              />
               <Switch items={['PCs', 'Heatmaps']} value={mode} set={view} />
             </div>
             {mode === 'PCs' ? (
               <p>
-                The dark dot is your pick. Numbers rank full-vector scores at offset 0. Each map has its
-                own axes. Percentages show variation captured by each component.
+                The outlined dot is your pick. Numbers rank full-vector scores at offset 0. Each map has
+                its own axes. Percentages show variation captured by each component.
               </p>
             ) : (
               <>
                 <p>
-                  Group mean minus reference for each raw element at offset 0. Blue means lower, orange
-                  higher. The reference is excluded.
+                  Pick minus reference for each raw element at offset 0. Blue means lower, orange higher.
+                  The reference is excluded.
                 </p>
                 {models.length > 1 && (
                   <label>
@@ -547,14 +1059,6 @@ function Comparison({ study, index, set, visible }) {
               ))}
             </div>
           </details>
-          <Stats
-            models={models}
-            picks={picks}
-            radius={radius}
-            label={label}
-            metric={metric}
-            distance={distance}
-          />
         </>
       )}
     </>
@@ -587,7 +1091,8 @@ export default function Study() {
   const study = useFile('study.json'),
     guide = useFile('guide.html')
   const [index, set] = useState(0),
-    [tab, open] = useState(0)
+    [tab, open] = useState(0),
+    [means, setMeans] = useState(false)
   return (
     <div className={styles.shell}>
       <div className={styles.page}>
@@ -612,8 +1117,17 @@ export default function Study() {
         ) : (
           <>
             {tab === 0 && <Frames picks={study.picks} index={index} set={set} />}
-            <Comparison study={study} index={index} set={set} visible={tab === 1} />
-            {tab === 2 && (
+            <Comparison
+              study={study}
+              index={index}
+              set={set}
+              visible={tab === 1}
+              {...{ means, setMeans }}
+            />
+            {(tab === 2 || tab === 3) && (
+              <Episodes key={tab} clusters={tab === 3} {...{ study, means, setMeans }} />
+            )}
+            {tab === 4 && (
               <>
                 <p>
                   This published snapshot contains six saved picks. The recording and editing

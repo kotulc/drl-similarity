@@ -220,7 +220,7 @@ article > main:has(> .shell) {
   margin: 0;
 }
 .controls {
-  grid-template-columns: 1.3fr 1.4fr 1.6fr 0.7fr;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 .page select,
@@ -317,4 +317,39 @@ article > main:has(> .shell) {
   .guide {
     overflow: auto;
   }
+}
+
+.set {
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 12px 18px;
+  min-width: 0;
+}
+.set legend {
+  font-weight: 600;
+  padding: 0 6px;
+}
+.set label {
+  display: block;
+  padding: 4px 0;
+}
+.slider {
+  display: block;
+  margin: 16px 0;
+}
+.slider b {
+  float: right;
+  font-variant-numeric: tabular-nums;
+}
+.slider input {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  accent-color: var(--accent);
+}
+.page details {
+  min-width: 0;
+}
+.tabs {
+  flex-wrap: wrap;
 }

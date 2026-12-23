@@ -47,7 +47,7 @@ record episodes or retrain to change picks.
 
 The Appendix's short and full analyses are written by hand. Review the names,
 rankings, numbers and interpretation in
-[`_frogger_analysis()`](../src/drl_similarity/dashboard/pages/appendix.py)
+[`_demo_results()`](../src/drl_similarity/dashboard/pages/appendix.py)
 against your new picks. Update that text before exporting if it describes
 the new set, or label the original analysis clearly as historical.
 
@@ -66,7 +66,10 @@ rerun it successfully before staging anything to avoid mixing snapshots.
 
 **Public files** include the six selected frames and their stack strips,
 pick labels, episode IDs, step numbers, center vectors, projections, pair
-scores at aligned offsets and the Appendix. Check the labels and images
+scores at aligned offsets, and the Appendix. Episode similarity includes
+each saved pick compared with every step and optional set means. Episode
+clusters includes PCA paths and K-means assignments from layer activations.
+The snapshot also includes rewards and lives for each step. Check the labels and images
 before publishing. Keep full recordings, model weights and local selection
 files out of the publication folder.
 

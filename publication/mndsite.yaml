@@ -1,5 +1,5 @@
 title: DRL-Similarity
-description: Explore recorded observations and compare learned representations in two Frogger checkpoints.
+description: Explore episode trajectories and compare learned representations across three Frogger checkpoints.
 icon: /assets/frog.svg
 repo_url: https://github.com/kotulc/drl-similarity
 footer: DRL-Similarity
