@@ -95,19 +95,22 @@ differ by shell; both versions are given.
 
 ### 2a. Look at the existing demo results (2 minutes)
 
-This checkout already contains a finished demo run, so you can see the end
-result before producing your own.
+The [published demo](https://kotulc.github.io/drl-similarity/) lets you review
+the saved picks and explore their results in a browser. To change picks, use
+the research checkout with the completed demo artifacts and recordings.
 
 ```text
 drl-sim dashboard --config configs/studies/frogger-demo.yaml
 ```
 
-- **What it does:** checks the demo's artifacts, then starts a local web server. It never trains or computes anything.
-- **Output:** a line like `Local URL: http://localhost:8501`. Open it in a browser. Stop the server with `Ctrl+C`.
-- **What to look at:**
-  - **Similarity matrix** (the start page): each cell compares two scenario types; click **Open** on a cell to see individual frame pairs below it, and **Inspect** on a frame pair to show it in the side panel.
-  - **Scenario explorer:** the actual clips behind each label.
-  - **Training and quality:** the learning curve and where weak, medium, and strong were taken.
+Open the local URL printed by Streamlit. Use **Frame selection** to choose
+steps and **Save set** to persist them. **Similarity comparison** runs each
+selected checkpoint on the recorded inputs. **Appendix** explains the plots.
+Stop the server with Ctrl+C.
+
+Follow the [step-by-step publication guide](../publication/README.md) to
+preview a new snapshot and publish it to GitHub Pages. The local dashboard
+and the public snapshot have separate lifecycles.
 
 ### 2b. Create your own experiment and study
 

@@ -78,17 +78,12 @@ def export():
         dataset_id="frogger-demo",
         frames_per_case=data.dashboard.selection.frames_per_case,
     )
-    items = [(group, pick) for group in ("baseline", "danger") for pick in selection.picks(group)]
+    groups = ("baseline", "danger")
+    for group in groups:
+        if len(selection.picks(group)) != 3:
+            raise ValueError(f"Save exactly three {group} picks before exporting the study.")
+    items = [(group, pick) for group in groups for pick in selection.picks(group)]
     picks = [pick for _, pick in items]
-    if [p.location for p in picks] != [
-        ("weak-eps0.00-seed4002", 0),
-        ("weak-eps0.00-seed4002", 328),
-        ("strong-eps0.10-seed4001", 263),
-        ("strong-eps0.10-seed4001", 229),
-        ("strong-eps0.10-seed4001", 305),
-        ("weak-eps0.10-seed4010", 198),
-    ]:
-        raise ValueError("Review the public snapshot before exporting a different set of picks")
     OUT.mkdir(parents=True, exist_ok=True)
     guide = StaticGuide()
     with patch.object(appendix, "st", guide), patch.object(appendix.ui, "workspace_heading"):

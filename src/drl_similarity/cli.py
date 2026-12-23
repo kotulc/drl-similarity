@@ -215,7 +215,7 @@ def run_study(config: Path = CONFIG, dry_run: bool = DRY_RUN) -> None:
 
 @app.command("dashboard")
 def dashboard(config: Path = CONFIG) -> None:
-    """Launch the read-only Streamlit dashboard for a completed study."""
+    """Launch the local Streamlit dashboard to select picks and compare results."""
     from drl_similarity.dashboard.data import validate_dashboard_artifacts
 
     with _domain_errors():

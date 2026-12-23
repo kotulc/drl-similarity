@@ -3,6 +3,9 @@
 An experimental framework for studying how a deep reinforcement learning
 agent's internal representations change as its task performance improves.
 
+[Open the published Frogger study](https://kotulc.github.io/drl-similarity/) |
+[Select picks locally and publish a new snapshot](publication/README.md)
+
 The first study uses a CNN DQN agent in Atari Frogger. Three checkpoints from
 one training run—weak, medium, and strong—see the same curated clips from three
 types of situation:
@@ -193,9 +196,9 @@ drl-sim analyze --config configs/studies/frogger-v1.yaml
 drl-sim dashboard --config configs/studies/frogger-v1.yaml
 ```
 
-Each command writes immutable, configuration-addressed artifacts. Expensive
-training and extraction never run inside Streamlit; the dashboard reads
-completed Parquet and NPZ files.
+The training and analysis commands produce versioned study artifacts.
+Streamlit reads those artifacts, saves picks locally and runs checkpoint
+inference on the selected observations.
 
 The configuration is split into reusable YAML documents:
 
@@ -217,38 +220,20 @@ scientific settings are rejected.
 
 ## Dashboard
 
-The dashboard is planned as six focused views:
+From the repository root on the research machine, run this in PowerShell.
 
-1. **Study overview:** environment and model configuration, checkpoint
-   selection, evaluation return curves, and data-quality warnings.
-2. **Scenario explorer:** replay clips and inspect labels, clip sources, rewards,
-   actions, terminal events, and frame metadata.
-3. **Similarity matrix explorer:** a 3×3 case matrix and a drill-down 3×3
-   frame-pair matrix for the selected cases. Every cell shows its paired frames,
-   latent signatures, cosine, Pearson correlation, CKA, and normalized
-   Euclidean distance, with distributions and confidence intervals available
-   as secondary views.
-4. **Scenario separation:** within/between gaps, silhouette scores,
-   nearest-centroid results, PCA, and optional UMAP.
-5. **Cross-checkpoint geometry:** layer-by-layer CKA, RSA, SVCCA, and
-   Procrustes comparisons.
-6. **Provenance and exports:** resolved YAML, checksums, package versions,
-   artifact lineage, regeneration commands, and filtered CSV/chart downloads.
+```powershell
+.\.venv\Scripts\drl-sim.exe dashboard --config configs/studies/frogger-demo.yaml
+```
 
-Filters apply to checkpoint, layer, scenario, clip source, and seed. Every
-aggregate displays its sample count and confidence interval where applicable.
-The implementation plan specifies the controls, charts, interactions, cache
-rules, empty/error states, and data contract for every page.
+Open the printed local URL. In **Frame selection**, select a group and a
+recorded step, edit the pick label and click **Save set**. Use **Similarity
+comparison** to check scores and **Appendix** to interpret them.
 
-The primary interaction is matrix-first rather than KPI-first: select a model
-checkpoint, layer, metric, row-axis case, and column-axis case; then inspect the
-nine comparisons formed by three frames from each selected case. Clicking a
-case-matrix cell updates both axis selectors, while each selector can also be
-changed independently and the axes can be swapped. The
-implementation uses Streamlit for the Python-native application shell and
-Plotly for interactive, publication-quality charts. See the
-[dashboard implementation specification](docs/implementation-plan.md#10-dashboard-implementation)
-for package choices and component-level details.
+The [public study](https://kotulc.github.io/drl-similarity/) is a read-only
+snapshot. Saving locally leaves it unchanged. Follow the [publication
+guide](publication/README.md) to export, preview, publish and verify new results.
+A fresh clone needs the local research artifacts for editing.
 
 ## Proposed stack
 
@@ -358,7 +343,7 @@ Other environments can be added when they provide:
 
 The MVP intentionally includes one environment, one DQN architecture, one
 training run, three capability checkpoints, three curated scenarios, a small
-metric registry, reproducible artifacts, and a read-only dashboard.
+metric registry, reproducible artifacts, and a dashboard with local pick editing.
 
 It does not initially include distributed training, hyperparameter sweeps,
 online experiment tracking services, automatic semantic scenario detection,
